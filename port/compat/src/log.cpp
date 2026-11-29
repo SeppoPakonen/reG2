@@ -1,6 +1,6 @@
 // The log: SDL's log lines kept in memory, written to reG2.log (a network server's: reG2-server.log, so a client
-// beside it keeps its own) only for a crash or an error box, next to the executable when that folder is writable,
-// else in the per-user folder.
+// beside it keeps its own) only for a crash or an error box, in $RECOMPLAUNCHER_DATA, else next to the executable
+// when that folder is writable, else in the per-user folder.
 // $GTA2_LOG_FILE: every line written to that file as it comes.
 #include "port_platform.hpp"
 #include "../../src/build_id.hpp"
@@ -274,9 +274,14 @@ const char* port_WriteLog()
     {
         sWriteTried = true;
         bool created = false;
+        const char* data = SDL_getenv("RECOMPLAUNCHER_DATA");
+        if (data && *data)
+        {
+            created = CreateLog(std::string(data) + "/" + sLogName);
+        }
 #if !defined(__APPLE__)
         // A macOS bundle must not change: its signature covers the folder.
-        if (const char* base = SDL_GetBasePath())
+        else if (const char* base = SDL_GetBasePath())
         {
             created = CreateLog(std::string(base) + sLogName);
         }

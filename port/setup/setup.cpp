@@ -448,8 +448,9 @@ bool HasGameData(const fs::path& dir)
     return FindNoCase(dir, "data/fstyle.sty", &found);
 }
 
-// --data, else $GTA2_DIR, else the current folder or the executable's when it holds the game's data, else the
-// per-user folder (empty if none). pWhy: which one, for the log.
+// --data, else $GTA2_DIR, else RecompLauncher's data folder, else the current folder or the executable's when it holds
+// the game's data, else the per-user folder (empty if none). The setup fills RecompLauncher's and the per-user one.
+// pWhy: which one, for the log.
 fs::path GameFolder(const char* dataDir, bool* pPerUser, const char** pWhy)
 {
     *pPerUser = false;
@@ -465,6 +466,12 @@ fs::path GameFolder(const char* dataDir, bool* pPerUser, const char** pWhy)
     if (const char* dir = SDL_getenv("GTA2_DIR"))
     {
         *pWhy = "GTA2_DIR";
+        return PathFromUtf8(dir);
+    }
+    if (const char* dir = SDL_getenv("RECOMPLAUNCHER_DATA"); dir && *dir)
+    {
+        *pPerUser = true;
+        *pWhy = "RECOMPLAUNCHER_DATA";
         return PathFromUtf8(dir);
     }
     std::error_code ec;
