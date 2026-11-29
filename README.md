@@ -21,6 +21,8 @@ controls and more, each one optional and tuned to feel like it was always part o
 
 You need your own copy of GTA2 for PC. The free 2004 release works.
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 ![Downtown at night](docs/images/pc_night_street.png)
 
 ## Why reG2
