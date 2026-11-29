@@ -1,5 +1,5 @@
 // The registry as a text file in the game folder (gta2_registry.ini), one [key] section per key:
-//   name = dword:<hex> | sz:<text> | hex:<bytes>
+//   name = dword:<hex> | sz:<text> | hex:<bytes>   (read with or without the spaces around '=')
 // Keys and value names ignore case, as in the Windows registry.
 #include <windows.h>
 #include <SDL3/SDL.h>
@@ -145,11 +145,18 @@ void SetValue(Key& k, const std::string& name, DWORD type, const void* data, siz
     k.mValues[Lower(name)] = std::make_pair(name, v);
 }
 
-// What GTA2's installer writes and the game does not create itself.
-void SetDefaults()
+// What GTA2's installer writes and the game does not create itself, also in a file another program made (RecompLauncher's
+// settings). True if it changed the settings.
+bool SetDefaults()
 {
+    Key& freeloader = GetKey("HKLM\\Software\\freeloader.com\\GTA2");
+    if (freeloader.mValues.count("cityinstalled"))
+    {
+        return false;
+    }
     DWORD cities = 3;
-    SetValue(GetKey("HKLM\\Software\\freeloader.com\\GTA2"), "CityInstalled", REG_DWORD, &cities, 4);
+    SetValue(freeloader, "CityInstalled", REG_DWORD, &cities, 4);
+    return true;
 }
 
 // The intro on, once per profile (port_movie_default), as soon as the game has it; do_play_movie = 0
@@ -241,14 +248,18 @@ void Load()
             pKey = &GetKey(line + 1);
             continue;
         }
-        char* eq = strstr(line, " = ");
+        char* eq = strchr(line, '=');
         if (!pKey || !eq)
         {
             continue;
         }
+        const char* v = eq + 1 + strspn(eq + 1, " ");
+        while (eq > line && eq[-1] == ' ')
+        {
+            eq--;
+        }
         *eq = 0;
         const std::string name(line);
-        const char* v = eq + 3;
         if (strncmp(v, "dword:", 6) == 0)
         {
             DWORD d = strtoul(v + 6, NULL, 16);
@@ -279,7 +290,7 @@ void Load()
         }
     }
     fclose(f);
-    if (EnableMovieOnce() | ChooseLanguage())
+    if (SetDefaults() | EnableMovieOnce() | ChooseLanguage())
     {
         Save();
     }
