@@ -1,7 +1,7 @@
 #!/bin/sh
 # appimage.sh <build dir> <deps prefix> <AppImage runtime> <out dir>: reG2-x86_64.AppImage, the
-# linux64 build in the usual AppDir layout (usr/bin, usr/lib, the desktop file, icon and AppStream metainfo)
-# behind the type2 runtime. As the portable build, it brings OpenAL Soft (SDL3 is linked in) and takes glibc, OpenGL,
+# linux64 build in the usual AppDir layout (usr/bin, usr/lib, the desktop file, icon and AppStream metainfo,
+# recomplauncher.json at the root) behind the type2 runtime. As the portable build, it brings OpenAL Soft (SDL3 is linked in) and takes glibc, OpenGL,
 # X11, Wayland and sound from the system.
 set -eu
 B=$1; P=$2; RUNTIME=$3; OUT=$4
@@ -22,6 +22,7 @@ sh "$HERE/linux/install_desktop.sh" "$A/usr" "$B"
 ln -s "usr/share/applications/$APP_ID.desktop" "$A/$APP_ID.desktop"
 ln -s "usr/share/icons/hicolor/256x256/apps/$APP_ID.png" "$A/$APP_ID.png"
 ln -s "$APP_ID.png" "$A/.DirIcon"
+cp "$HERE/recomplauncher.json" "$A/"
 cp "$HERE/../README.md" "$A/usr/share/doc/reG2/README.md"
 cp -r "$P/licenses" "$A/usr/share/doc/reG2/"
 

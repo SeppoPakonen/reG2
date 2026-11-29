@@ -1,7 +1,7 @@
 #!/bin/sh
 # macos_app.sh <build dir> <deps prefix> <out dir>: reG2-macos.dmg, with the build's universal reg2.app as reG2.app
-# (SDL3 and OpenAL Soft in Contents/Frameworks), the port's README and the libraries' licences. The app is signed
-# ad hoc only: not notarized, so Gatekeeper asks before the first start.
+# (SDL3 and OpenAL Soft in Contents/Frameworks), the port's README, recomplauncher.json and the libraries' licences.
+# The app is signed ad hoc only: not notarized, so Gatekeeper asks before the first start.
 set -eu
 B=$1; P=$2; OUT=$3
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -29,6 +29,7 @@ D=$T/reG2
 mkdir -p "$D"
 cp -R "$APP" "$D/reG2.app"
 cp "$HERE/../README.md" "$D/README.md"
+cp "$HERE/recomplauncher.json" "$D/"
 cp -R "$P/licenses" "$D/"
 ln -s /Applications "$D/Applications"
 mkdir -p "$OUT"

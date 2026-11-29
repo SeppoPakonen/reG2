@@ -1,7 +1,8 @@
 #!/bin/sh
 # windows_zip.sh <build dir> <deps prefix> <out dir> [<symbols dir>]: reG2-windows-<x64|i686>.zip, the exe
-# (SDL3 linked in) with the OpenAL Soft DLL, the port's README and the libraries' licences. The zip's exe has no
-# debug information: the symbols dir gets the exe with it, reg2-<x64|i686>.exe, to symbolize crash reports.
+# (SDL3 linked in) with the OpenAL Soft DLL, the port's README, recomplauncher.json and the libraries' licences.
+# The zip's exe has no debug information: the symbols dir gets the exe with it, reg2-<x64|i686>.exe, to symbolize
+# crash reports.
 set -eu
 B=$1; P=$2; OUT=$3; SYM=${4:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -17,6 +18,7 @@ if [ -n "$SYM" ]; then
 fi
 cp "$B/OpenAL32.dll" "$Z/"
 cp "$HERE/../README.md" "$Z/README.md"
+cp "$HERE/recomplauncher.json" "$Z/"
 cp -r "$P/licenses" "$Z/"
 # The DLLs they import, for the log: system ones only.
 llvm-objdump -p "$Z/reg2.exe" "$Z/OpenAL32.dll" | sed -n 's/^ *DLL Name: //p' | sort -u

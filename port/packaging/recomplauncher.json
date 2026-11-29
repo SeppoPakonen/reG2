@@ -1,0 +1,114 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "reG2",
+  "repo": "reG2-project/reG2",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of GTA2 for Windows: its installed folder, the CD or its .iso, the free 2004 Rockstar Classics installer (GTA2INSTALLER.exe), or a .zip or .7z of an installed game. Its files are copied on the first start.",
+      "formats": [{ "type": "folder" }, { "type": "file", "extensions": ["exe", "iso", "zip", "7z"] }]
+    }
+  ],
+  "start": {
+    "program": ["reg2.exe", "reG2.app", "reG2-x86_64.AppImage", "reg2"],
+    "env": { "GTA2_SETUP_PATH": "{input:game}", "GTA2_LOG_FILE": "{data}/reG2.log" }
+  },
+  "system": {
+    "windows": { "version": "10" },
+    "linux": { "glibc": "2.29" },
+    "macos": { "version": "11" }
+  },
+  "saves": ["{data}/player"],
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/gta2_registry.ini" }]
+    }
+  ],
+  "folders": {
+    "saves": [{ "path": "{data}/player" }],
+    "logs": [{ "path": "{data}" }]
+  },
+  "looks": { "graphics": "opengl" },
+  "settings": [
+    {
+      "id": "display", "label": "Display", "group": "Screen",
+      "help": "Full screen uses your desktop's resolution; the game's DISPLAY MODE option picks another. Alt+Enter switches in the game.",
+      "choices": [
+        { "label": "Full screen", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/start_mode": "dword:00000001" } },
+        { "label": "Window", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/start_mode": "dword:00000000" } }
+      ],
+      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/start_mode": "dword:00000001" }
+    },
+    {
+      "id": "window_size", "label": "Window size", "group": "Screen",
+      "help": "The window's size when it starts. The game draws at the window's size, and keeps the size you drag it to.",
+      "choices": [
+        { "label": "1280 x 720", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_width": "dword:00000500", "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_height": "dword:000002d0" } },
+        { "label": "1600 x 900", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_width": "dword:00000640", "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_height": "dword:00000384" } },
+        { "label": "1920 x 1080", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_width": "dword:00000780", "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_height": "dword:00000438" } },
+        { "label": "2560 x 1440", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_width": "dword:00000a00", "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_height": "dword:000005a0" } }
+      ],
+      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/start_mode": "dword:00000001" },
+      "when": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/start_mode": "dword:00000000" }
+    },
+    {
+      "id": "frame_rate", "label": "Frame rate", "group": "Screen",
+      "help": "The game always runs its 30 steps a second, as the original: higher rates draw smooth frames in between.",
+      "choices": [
+        { "label": "30 (original)", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:0000001e" } },
+        { "label": "60", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:0000003c" } },
+        { "label": "120", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:00000078" } },
+        { "label": "144", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:00000090" } },
+        { "label": "240", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:000000f0" } },
+        { "label": "Unlimited", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:00000000" } }
+      ],
+      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:0000001e" }
+    },
+    {
+      "id": "vsync", "label": "V-Sync", "group": "Screen",
+      "help": "Waits for your screen's refresh: no tearing. With Unlimited, a frame for each refresh.",
+      "choices": [
+        { "label": "On", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_vsync": "dword:00000001" } },
+        { "label": "Off", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_vsync": "dword:00000000" } }
+      ],
+      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_vsync": "dword:00000001" }
+    },
+    {
+      "id": "texture_filter", "label": "Texture filter", "group": "Graphics",
+      "help": "How textures are smoothed. Bilinear is the original's; Pixelated shows their pixels sharp.",
+      "choices": [
+        { "label": "Bilinear", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_texture_filter": "dword:00000000" } },
+        { "label": "Anisotropic", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_texture_filter": "dword:00000002" } },
+        { "label": "Pixelated", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_texture_filter": "dword:00000003" } },
+        { "label": "Sharp bilinear", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_texture_filter": "dword:00000004" } }
+      ],
+      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_texture_filter": "dword:00000000" }
+    },
+    {
+      "id": "anti_aliasing", "label": "Anti-aliasing", "group": "Graphics",
+      "help": "Smoother edges. The game lowers it to what your graphics card can do.",
+      "choices": [
+        { "label": "Off", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_msaa": "dword:00000000" } },
+        { "label": "2x", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_msaa": "dword:00000002" } },
+        { "label": "4x", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_msaa": "dword:00000004" } },
+        { "label": "8x", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_msaa": "dword:00000008" } }
+      ],
+      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_msaa": "dword:00000000" }
+    },
+    {
+      "id": "show_fps", "label": "Show FPS", "group": "Graphics",
+      "help": "The frames drawn per second, in a corner of the screen.",
+      "choices": [
+        { "label": "Off", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_show_fps": "dword:00000000" } },
+        { "label": "On", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_show_fps": "dword:00000001" } }
+      ],
+      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_show_fps": "dword:00000000" }
+    }
+  ],
+  "actions": [
+    { "id": "saves", "label": "Saves", "help": "Your church saves, autosaves and high scores.", "open": "saves" }
+  ]
+}
