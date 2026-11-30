@@ -30,6 +30,7 @@ bool port_GameRunning();
 void port_SetRenderOptions(bool trueColour, int bloomTenths, bool perPixelLighting, int textureFilter, int msaa, bool softShadows);
 int port_MaxMsaaSamples();
 unsigned port_RegistryGeneration();
+bool port_RegistryFromFile(const char* keyPath, const char* name);
 void port_ApplyVsync();
 int port_FullscreenModeCount();
 int port_FullscreenModeIndex();
@@ -1190,28 +1191,39 @@ void ApplyStyle(Style style)
 {
     const bool enhanced = style == kEnhancedStyle;
 #if defined(GTA2_PORT_SDL)
+    // A file the game never wrote (without the CityInstalled its first start adds), as RecompLauncher's settings make
+    // it, keeps its values.
+    const char kScreen[] = "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen";
+    const bool keep = !port_RegistryFromFile("HKLM\\Software\\freeloader.com\\GTA2", "CityInstalled");
+    const auto SetStyleSetting = [&](const char* pName, s32 value)
+    {
+        if (!keep || !port_RegistryFromFile(kScreen, pName))
+        {
+            gRegistry.Set_Screen_Setting(pName, value);
+        }
+    };
     for (s32 i = 0; i < kNumPresetValues; i++)
     {
-        gRegistry.Set_Screen_Setting(ScreenName(kPresetValues[i].mId), PresetTarget(kPresetValues[i], enhanced ? kEnhanced : kClassic));
+        SetStyleSetting(ScreenName(kPresetValues[i].mId), PresetTarget(kPresetValues[i], enhanced ? kEnhanced : kClassic));
     }
-    gRegistry.Set_Screen_Setting("gl_preset", enhanced ? kEnhanced : kClassic);
+    SetStyleSetting("gl_preset", enhanced ? kEnhanced : kClassic);
     ApplyRenderOptions();
     // The original's dusk, or the day-night cycle as its settings are.
-    gRegistry.Set_Screen_Setting(ScreenName(kLighting), enhanced ? 2 : 1);
-    sTwinStick = enhanced;
-    gRegistry.Set_Screen_Setting(ScreenName(kControls), sTwinStick);
-    gRegistry.Set_Screen_Setting(ScreenName(kAutosave), enhanced);
-    gRegistry.Set_Screen_Setting(ScreenName(kRetry), enhanced);
-    gRegistry.Set_Screen_Setting(ScreenName(kKfRespawn), enhanced);
-    gRegistry.Set_Screen_Setting(ScreenName(kInfiniteLives), 0);
+    SetStyleSetting(ScreenName(kLighting), enhanced ? 2 : 1);
+    SetStyleSetting(ScreenName(kControls), enhanced);
+    sTwinStick = -1;
+    SetStyleSetting(ScreenName(kAutosave), enhanced);
+    SetStyleSetting(ScreenName(kRetry), enhanced);
+    SetStyleSetting(ScreenName(kKfRespawn), enhanced);
+    SetStyleSetting(ScreenName(kInfiniteLives), 0);
     // Unlimited with vsync: a frame each refresh of the screen. In a browser 60: drawing at 120 or 144 Hz loads its
     // compositor for little, with the game's 30 steps a second.
 #if defined(__EMSCRIPTEN__)
-    gRegistry.Set_Screen_Setting(ScreenName(kFrameLimit), 60);
+    SetStyleSetting(ScreenName(kFrameLimit), 60);
 #else
-    gRegistry.Set_Screen_Setting(ScreenName(kFrameLimit), 0);
+    SetStyleSetting(ScreenName(kFrameLimit), 0);
 #endif
-    gRegistry.Set_Screen_Setting(ScreenName(kVsync), 1);
+    SetStyleSetting(ScreenName(kVsync), 1);
     port_ApplyVsync();
     PortFrameLoop::ApplySettings();
 #else
