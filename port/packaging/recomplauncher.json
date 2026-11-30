@@ -6,13 +6,20 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your copy of GTA2 for Windows: its installed folder, the CD or its .iso, the free 2004 Rockstar Classics installer (GTA2INSTALLER.exe), or a .zip or .7z of an installed game. Its files are copied on the first start.",
+      "label": "Your copy of GTA2 for Windows: its installed folder, the CD or its .iso, the free 2004 Rockstar Classics installer (GTA2INSTALLER.exe), or a .zip or .7z of an installed game. Its game files are copied once: you can remove it afterwards.",
       "formats": [{ "type": "folder" }, { "type": "file", "extensions": ["exe", "iso", "zip", "7z"] }]
     }
   ],
   "start": {
     "program": ["reg2.exe", "reG2.app", "reG2-x86_64.AppImage", "reg2"],
-    "env": { "GTA2_SETUP_PATH": "{input:game}", "GTA2_LOG_FILE": "{data}/reG2.log" }
+    "env": { "GTA2_LOG_FILE": "{data}/reG2.log" }
+  },
+  "prepare": {
+    "program": ["reg2.exe", "reG2.app", "reG2-x86_64.AppImage", "reg2"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "GTA2's game files, copied from your copy",
+    "done": ["{data}/data"],
+    "keeps_copy": true
   },
   "system": {
     "windows": { "version": "10" },
@@ -28,6 +35,7 @@
     }
   ],
   "folders": {
+    "game": [{ "path": "{data}" }],
     "saves": [{ "path": "{data}/player" }],
     "logs": [{ "path": "{data}" }]
   },
