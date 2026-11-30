@@ -552,7 +552,7 @@ s32 ScreenDefault(Id id)
 #endif
     if (id == kFrameLimit)
     {
-        return 30;
+        return 60;
     }
     if (id == kHudScale)
     {
@@ -560,11 +560,11 @@ s32 ScreenDefault(Id id)
     }
     if (id == kDayLength)
     {
-        return 24;
+        return 15;
     }
     if (id == kStartTime)
     {
-        return 12;
+        return 18;
     }
     if (id == kVibration)
     {
@@ -1212,13 +1212,6 @@ void ApplyStyle(Style style)
     SetStyleSetting(kRetry, enhanced);
     SetStyleSetting(kKfRespawn, enhanced);
     SetStyleSetting(kInfiniteLives, 0);
-    // Unlimited with vsync: a frame each refresh of the screen. In a browser 60: drawing at 120 or 144 Hz loads its
-    // compositor for little, with the game's 30 steps a second.
-#if defined(__EMSCRIPTEN__)
-    SetStyleSetting(kFrameLimit, 60);
-#else
-    SetStyleSetting(kFrameLimit, 0);
-#endif
     SetStyleSetting(kVsync, 1);
     port_ApplyVsync();
     PortFrameLoop::ApplySettings();

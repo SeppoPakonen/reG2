@@ -90,7 +90,7 @@ ambient occlusion, soft shadows, bloom, anti-aliasing.
 
 ![A full day in 20 seconds](docs/images/pc_day_night.gif)
 
-**Frame rate.** As fast as your screen, or a fixed limit up to 240 fps (DISPLAY > FRAME LIMIT, where
+**Frame rate.** 60 fps by default, up to 240 or as fast as your screen (DISPLAY > FRAME LIMIT, where
 30 ORIGINAL brings back the original's rate). The game still runs at its 30 steps per second and the
 frames in between are interpolated, so it plays exactly the same, just smoother.
 
