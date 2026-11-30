@@ -33,7 +33,9 @@ void port_RegistryReadOnly(); // compat/src/registry.cpp
 static void EnterGameFolder(int argc, char** argv)
 {
     bool forceSetup = false;
+    bool prepare = false;
     const char* dataDir = NULL;
+    const char* game = NULL;
     for (int i = 1; i < argc; i++)
     {
         if (!strcmp(argv[i], "--help") || !strcmp(argv[i], "-h"))
@@ -42,6 +44,8 @@ static void EnterGameFolder(int argc, char** argv)
             exit(0);
         }
         forceSetup |= !strcmp(argv[i], "--setup");
+        prepare |= !strcmp(argv[i], "--prepare");
+        game = !strncmp(argv[i], "--game=", 7) ? argv[i] + 7 : game;
         gPortServer |= !strcmp(argv[i], "--server");
         if (!strcmp(argv[i], "--data"))
         {
@@ -59,6 +63,16 @@ static void EnterGameFolder(int argc, char** argv)
 #if defined(_WIN32)
     port_InstallCrashHandler();
 #endif
+    if (prepare)
+    {
+        std::string error;
+        const int code = port_Prepare(dataDir, game, &error);
+        port_LogExit(code);
+        // Last: the launcher shows a failed step's last lines.
+        printf("%s%s", error.c_str(), error.empty() ? "" : "\n");
+        fflush(stdout);
+        exit(code);
+    }
     if (gPortServer)
     {
         port_RegistryReadOnly(); // the setup's data check writes it, and the client's settings live there

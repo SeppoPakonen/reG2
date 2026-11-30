@@ -17,6 +17,8 @@ const char kUsage[] =
     "  --data <folder>       the game folder (or its data folder): else $GTA2_DIR, the current folder or the\n"
     "                        executable's when they hold data/, else the per-user folder\n"
     "  --setup               the setup screens, to replace the game data or add the music\n"
+    "  --prepare [--game=<copy>]  no window: copy the game data from your GTA2 copy (folder, installer, .iso,\n"
+    "                        .zip, .7z) into the game folder, then quit; prints progress lines (RecompLauncher)\n"
     "  --help                this list\n"
     "\n"
     "A dedicated server (headless: no window, no dialog, no sound; errors go to stderr and reG2-server.log):\n"

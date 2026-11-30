@@ -562,3 +562,99 @@ bool port_PrepareGameFolder(bool forceSetup, bool server, const char* dataDir)
     }
     return ok;
 }
+
+namespace
+{
+// A job of the setup without a window: "progress <fraction> <text>" lines on stdout as it goes, from..to of the whole.
+InstallResult RunQuiet(JobFunction function, const fs::path& source, const char* text, float from, float to)
+{
+    Job job;
+    job.mFunction = function;
+    job.mSource = source;
+    SDL_Thread* thread = SDL_CreateThread(
+        [](void* p) {
+            Job* job = static_cast<Job*>(p);
+            job->mResult = job->mFunction(job->mSource, job->mProgress);
+            job->mDone = true;
+            return 0;
+        },
+        "gta2 prepare", &job);
+    if (!thread)
+    {
+        job.mResult = function(source, job.mProgress);
+    }
+    for (Uint64 said = 0; thread && !job.mDone; SDL_Delay(10))
+    {
+        if (SDL_GetTicks() - said >= 500)
+        {
+            said = SDL_GetTicks();
+            const uint64_t total = job.mProgress.mTotal;
+            const float part = total ? (float)job.mProgress.mDone / total : 0.0f;
+            printf("progress %.3f %s\n", from + (to - from) * part, text);
+            fflush(stdout);
+        }
+    }
+    if (thread)
+    {
+        SDL_WaitThread(thread, NULL);
+    }
+    return job.mResult;
+}
+} // namespace
+
+int port_Prepare(const char* dataDir, const char* source, std::string* pError)
+{
+    const auto PrepareFailed = [pError](const std::string& why)
+    {
+        *pError = why;
+        return 1;
+    };
+    bool perUser;
+    const char* why = "";
+    const fs::path dir = GameFolder(dataDir, &perUser, &why);
+    SDL_Log("Prepare: game folder (%s): %s, source: %s", why, PathToUtf8(dir).c_str(), source ? source : "none");
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    fs::current_path(dir, ec);
+    if (ec || dir.empty())
+    {
+        return PrepareFailed("Cannot enter the game folder " + PathToUtf8(dir) + ": " + (ec ? ec.message() : "none"));
+    }
+    const DataCheck have = CheckGameData(".");
+    LogDataCheck("Game data", have);
+    // A copy the player has since removed: the files already copied from it do.
+    if (!source || !*source || !fs::exists(PathFromUtf8(source), ec))
+    {
+        if (have.mMissing.empty())
+        {
+            printf("progress 1 Already built\n");
+            return 0;
+        }
+        return PrepareFailed("GTA2's game files are not in " + PathToUtf8(dir) + ". Choose your copy of GTA2.");
+    }
+    const InstallResult copy = RunQuiet(CheckSource, PathFromUtf8(source), "Reading your copy of GTA2", 0.0f, 0.05f);
+    if (!copy.mOk)
+    {
+        return PrepareFailed(copy.mError);
+    }
+    LogDataCheck("Source", copy.mCheck);
+    const DataCheck& add = copy.mCheck;
+    if (have.mMissing.empty() && add.mMusicFound <= have.mMusicFound && (!add.mMovie || have.mMovie))
+    {
+        printf("progress 1 Already built\n");
+        return 0;
+    }
+    if (!add.mMissing.empty() && !copy.mAddOnly)
+    {
+        return PrepareFailed("This copy lacks some of GTA2's essential game files (" + add.mMissing[0] +
+                             "). Choose another: " + kSourceKinds + ".");
+    }
+    const InstallResult result = RunQuiet(Install, PathFromUtf8(source), "Copying GTA2's game files", 0.05f, 0.99f);
+    if (!result.mOk)
+    {
+        return PrepareFailed(result.mError);
+    }
+    LogDataCheck("Game data", CheckGameData("."));
+    printf("progress 1 GTA2's game files are ready\n");
+    return 0;
+}

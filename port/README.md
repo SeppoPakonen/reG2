@@ -114,8 +114,9 @@ The port does not include GTA2's files. It runs in the first of these folders th
 data (`data/fstyle.sty`), and writes its settings and saves there:
 
 1. `GTA2_DIR`, if set;
-2. `RECOMPLAUNCHER_DATA`, the game's `recompdata` folder when RecompLauncher starts it: the setup fills it as the
-   per-user folder, from the copy the player picked (`GTA2_SETUP_PATH`, `packaging/recomplauncher.json`);
+2. `RECOMPLAUNCHER_DATA`, the game's `recompdata` folder when RecompLauncher starts it: its setup step,
+   `reg2 --prepare --game=<copy>` (`packaging/recomplauncher.json`), fills it without a window from the copy the
+   player picked, printing `progress <0 to 1> <text>` lines; without the data, the setup fills it as the per-user folder;
 3. the current folder, then the executable's folder (a game folder the port was copied into);
 4. the per-user folder, which the setup fills. Packages (the Linux ones, a macOS bundle, an
    installed Windows build) always end up here: next to the executable only an error's log is written.
