@@ -6,8 +6,8 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your copy of GTA2 for Windows: its installed folder, the CD or its .iso, the free 2004 Rockstar Classics installer (GTA2INSTALLER.exe), or a .zip or .7z of an installed game. Its game files are copied once: you can remove it afterwards.",
-      "formats": [{ "type": "folder" }, { "type": "file", "extensions": ["exe", "iso", "zip", "7z"] }]
+      "label": "GTA2 for Windows: the free installer (GTA2INSTALLER.exe), its installed folder, the CD or its .iso, or a .zip of it.",
+      "formats": [{ "type": "folder" }, { "type": "file", "extensions": ["exe", "iso", "zip"] }]
     }
   ],
   "start": {
@@ -61,7 +61,7 @@
         { "label": "240", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:000000f0" } },
         { "label": "Unlimited", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:00000000" } }
       ],
-      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:0000001e" }
+      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_max_fps": "dword:0000003c" }
     },
     {
       "id": "vsync", "label": "V-Sync", "group": "Screen",
