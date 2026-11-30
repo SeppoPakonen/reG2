@@ -1,7 +1,7 @@
 #!/bin/sh
-# macos_app.sh <build dir> <deps prefix> <out dir>: reG2-macos.dmg, with the build's universal reg2.app as reG2.app
-# (SDL3 and OpenAL Soft in Contents/Frameworks), the port's README, recomplauncher.json and the libraries' licences.
-# The app is signed ad hoc only: not notarized, so Gatekeeper asks before the first start.
+# macos_app.sh <build dir> <deps prefix> <out dir>: reG2-macos.zip, with the build's universal reg2.app as reG2.app
+# (SDL3 and OpenAL Soft in Contents/Frameworks), recomplauncher.json, the port's README and the libraries' licences
+# at its top. The app is signed ad hoc only: not notarized, so Gatekeeper asks before the first start.
 set -eu
 B=$1; P=$2; OUT=$3
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -31,9 +31,10 @@ cp -R "$APP" "$D/reG2.app"
 cp "$HERE/../README.md" "$D/README.md"
 cp "$HERE/recomplauncher.json" "$D/"
 cp -R "$P/licenses" "$D/"
-ln -s /Applications "$D/Applications"
 mkdir -p "$OUT"
-NAME=$(cd "$OUT" && pwd)/reG2-macos.dmg
-hdiutil create -volname reG2 -srcfolder "$D" -format UDZO -ov "$NAME" > /dev/null
+OUT=$(cd "$OUT" && pwd)
+rm -f "$OUT/reG2-macos.zip"
+# ditto keeps the app's links and signature; without --keepParent the folder's contents are the zip's top.
+ditto -c -k "$D" "$OUT/reG2-macos.zip"
 rm -rf "$T"
-echo "$NAME"
+echo "$OUT/reG2-macos.zip"

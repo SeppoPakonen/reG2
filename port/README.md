@@ -28,7 +28,7 @@ For x64, `toolchain-mingw64-clang.cmake` and the SDK's `x86_64-w64-mingw32` fold
 ## macOS
 
 Not tested yet. `packaging/deps.sh macos` builds the libraries (SDL3, OpenAL Soft, libarchive, unshield)
-for arm64 and x86_64 in one go, `packaging/build.sh macos` the universal app, `packaging/macos_app.sh` the .dmg
+for arm64 and x86_64 in one go, `packaging/build.sh macos` the universal app, `packaging/macos_app.sh` the .zip
 (the `macos` job of `.github/workflows/port.yml`, on an Intel runner). `lipo` checks that every library and the
 executable hold both architectures. The OpenGL declarations come from `renderer/khronos`, the
 Khronos headers, which macOS lacks.
@@ -405,8 +405,9 @@ The releases are 64-bit:
 - Dedicated server: `reG2-server-linux-x86_64.tar.gz`, the portable package's `bin/` with a start script and
   its manual, `packaging/server/README.md`; `reG2-server-windows-x64.zip`, the Windows exe with
   the console subsystem as `reg2-server.exe`, a `.bat` and the same manual (`packaging/server_package.sh`).
-- macOS: `reG2-macos.dmg`, with a universal `reG2.app` (arm64 and x86_64; SDL 3 and OpenAL Soft in
-  `Contents/Frameworks`) for macOS 11 and later, built on GitHub's Intel macOS runner (`packaging/macos_app.sh`).
+- macOS: `reG2-macos.zip`, with a universal `reG2.app` (arm64 and x86_64; SDL 3 and OpenAL Soft in
+  `Contents/Frameworks`) for macOS 11 and later, built on GitHub's Intel macOS runner (`packaging/macos_app.sh`),
+  and `recomplauncher.json` beside it, for RecompLauncher.
   The app is signed ad hoc, not notarized: the first start needs a right click, Open (or
   `xattr -dr com.apple.quarantine reG2.app`). Not tested on a Mac yet.
 

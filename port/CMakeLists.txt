@@ -244,7 +244,7 @@ else()
         target_include_directories(gta2 PRIVATE
             ${compat}/include ${CMAKE_CURRENT_LIST_DIR}/include ${ROOT}/Source ${ROOT})
         if(APPLE)
-            # reg2.app (reG2.app in the .dmg), with SDL3 and OpenAL Soft in Contents/Frameworks.
+            # reg2.app (reG2.app in the .zip), with SDL3 and OpenAL Soft in Contents/Frameworks.
             set_target_properties(gta2 PROPERTIES MACOSX_BUNDLE ON
                 MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_LIST_DIR}/packaging/macos/Info.plist.in
                 MACOSX_BUNDLE_GUI_IDENTIFIER ${app_id} MACOSX_BUNDLE_BUNDLE_NAME reG2
