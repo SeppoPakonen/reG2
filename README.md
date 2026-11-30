@@ -50,7 +50,7 @@ stays optional, so you choose your own balance between 1999 and today.
 
 All releases are on the [releases page](https://github.com/reG2-project/reG2/releases).
 
-[![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/)
+[![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/reg2)
 
 - **Windows:** unzip anywhere and run `reg2.exe`.
 - **Linux:** the AppImage is the simplest: make it executable and run it. For the Flatpak,
