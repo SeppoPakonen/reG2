@@ -735,7 +735,14 @@ InstallResult Install(const fs::path& sourcePath, Progress& progress)
 
 fs::path PathFromUtf8(const std::string& s)
 {
-    return fs::path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size()));
+    try
+    {
+        return fs::path(std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size()));
+    }
+    catch (const std::exception&)
+    {
+        return fs::path(); // not UTF-8: on Windows without the UTF-8 code page, a path in the ANSI one
+    }
 }
 
 std::string PathToUtf8(const fs::path& p)

@@ -15,7 +15,7 @@ namespace setup
 {
 namespace fs = std::filesystem;
 
-fs::path PathFromUtf8(const std::string& s);
+fs::path PathFromUtf8(const std::string& s); // empty if s isn't UTF-8
 std::string PathToUtf8(const fs::path& p);
 FILE* OpenFile(const fs::path& p, const char* mode);
 // rel uses '/'; each component that does not exist as written is matched without regard to case.

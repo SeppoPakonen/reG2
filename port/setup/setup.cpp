@@ -618,10 +618,16 @@ int port_Prepare(const char* dataDir, const char* source, std::string* pError)
     fs::current_path(dir, ec);
     if (ec || dir.empty())
     {
-        return PrepareFailed("Cannot enter the game folder " + PathToUtf8(dir) + ": " + (ec ? ec.message() : "none"));
+        return PrepareFailed(dir.empty() ? "The game folder's path can't be read."
+                                         : "Cannot enter the game folder " + PathToUtf8(dir) + ": " + ec.message());
     }
     const DataCheck have = CheckGameData(".");
     LogDataCheck("Game data", have);
+    if (source && *source && PathFromUtf8(source).empty())
+    {
+        return PrepareFailed(std::string("This path can't be read: ") + source +
+                             ". Move your copy of GTA2 to a folder with a plain name.");
+    }
     // A copy the player has since removed: the files already copied from it do.
     if (!source || !*source || !fs::exists(PathFromUtf8(source), ec))
     {
