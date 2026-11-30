@@ -382,7 +382,7 @@ BWRAP="--security-opt seccomp=unconfined --security-opt apparmor=unconfined --se
 docker run --rm $BWRAP -v $PWD:/src:ro -v $PWD/../fpwork:/work -w /src \
     ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08 sh port/packaging/flatpak.sh /work
 docker run --rm $BWRAP -v $PWD/../fpwork/out:/out:ro -v $PWD/port/packaging:/p:ro debian:trixie \
-    sh /p/flatpak_smoke_test.sh /out/reG2-x86_64.flatpak
+    sh /p/flatpak_smoke_test.sh /out/reG2-linux-x86_64.flatpak
 ```
 
 The releases are 64-bit:
@@ -396,17 +396,17 @@ The releases are 64-bit:
   SDL 3 (linked in) and OpenAL Soft, and takes glibc (2.29 or later), OpenGL, X11, Wayland and sound from the system,
   so it uses the system's GPU driver. `packaging/linux/README-x86_64.md` is its README; `./reg2` says which
   libraries are missing.
-- Linux, AppImage: `reG2-x86_64.AppImage`, the same build and libraries in an AppImage
+- Linux, AppImage: `reG2-linux-x86_64.AppImage`, the same build and libraries in an AppImage
   (`packaging/appimage.sh`, the type2 runtime), with its desktop file, icon and AppStream metainfo.
-- Linux, Flatpak: `reG2-x86_64.flatpak`, a bundle of `packaging/flatpak/<app id>.yml`
+- Linux, Flatpak: `reG2-linux-x86_64.flatpak`, a bundle of `packaging/flatpak/<app id>.yml`
   on the `org.freedesktop.Platform` 26.08 runtime, whose SDL 3, OpenAL Soft and libarchive it uses
-  (`flatpak install --user reG2-x86_64.flatpak` fetches the runtime from Flathub). It needs no
+  (`flatpak install --user reG2-linux-x86_64.flatpak` fetches the runtime from Flathub). It needs no
   access to the files: the setup's choosers go through the desktop portal, and the game's data goes to
   `~/.var/app/<app id>/data/reG2/`.
 - Dedicated server: `reG2-server-linux-x86_64.tar.gz`, the portable package's `bin/` with a start script and
   its manual, `packaging/server/README.md`; `reG2-server-windows-x64.zip`, the Windows exe with
   the console subsystem as `reg2-server.exe`, a `.bat` and the same manual (`packaging/server_package.sh`).
-- macOS: `reG2-macos.zip`, with a universal `reG2.app` (arm64 and x86_64; SDL 3 and OpenAL Soft in
+- macOS: `reG2-macos-universal.zip`, with a universal `reG2.app` (arm64 and x86_64; SDL 3 and OpenAL Soft in
   `Contents/Frameworks`) for macOS 11 and later, built on GitHub's Intel macOS runner (`packaging/macos_app.sh`),
   and `recomplauncher.json` beside it, for RecompLauncher.
   The app is signed ad hoc, not notarized: the first start needs a right click, Open (or

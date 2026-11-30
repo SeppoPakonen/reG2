@@ -1,5 +1,5 @@
 #!/bin/sh
-# macos_app.sh <build dir> <deps prefix> <out dir>: reG2-macos.zip, with the build's universal reg2.app as reG2.app
+# macos_app.sh <build dir> <deps prefix> <out dir>: reG2-macos-universal.zip, with the build's universal reg2.app as reG2.app
 # (SDL3 and OpenAL Soft in Contents/Frameworks), recomplauncher.json, the port's README and the libraries' licences
 # at its top. The app is signed ad hoc only: not notarized, so Gatekeeper asks before the first start.
 set -eu
@@ -33,8 +33,8 @@ cp "$HERE/recomplauncher.json" "$D/"
 cp -R "$P/licenses" "$D/"
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
-rm -f "$OUT/reG2-macos.zip"
+rm -f "$OUT/reG2-macos-universal.zip"
 # ditto keeps the app's links and signature; without --keepParent the folder's contents are the zip's top.
-ditto -c -k "$D" "$OUT/reG2-macos.zip"
+ditto -c -k "$D" "$OUT/reG2-macos-universal.zip"
 rm -rf "$T"
-echo "$OUT/reG2-macos.zip"
+echo "$OUT/reG2-macos-universal.zip"

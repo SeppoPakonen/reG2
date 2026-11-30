@@ -150,7 +150,7 @@ the port to open, the settings and troubleshooting. The details behind it:
   a file with `GTA2_LOG_FILE=<path>`; a fatal error also writes `reG2-server.log` next to the program), an error ends it
   with a non-zero exit code, and SIGINT or SIGTERM end it cleanly with 0, after telling its players. It needs glibc 2.29
   or later and none of the desktop libraries the game's README lists. The AppImage works too
-  (`./reG2-x86_64.AppImage --server ...`, with `--appimage-extract-and-run` before `--server` where FUSE is missing).
+  (`./reG2-linux-x86_64.AppImage --server ...`, with `--appimage-extract-and-run` before `--server` where FUSE is missing).
 - **The data**: a server reads only `data/fstyle.sty`, `data/nyc.gci`, a language's `.gxt` (`data/e.gxt`) and, for each
   map it plays, `data/<map>.mmp` and the `.gmp`, `.sty` and `.scr` files it names (without `--maps` or `--map`, every map of
   `data/`). No audio, music, movie, frontend images, keyboard files or attract

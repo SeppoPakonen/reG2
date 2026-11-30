@@ -11,11 +11,11 @@
     }
   ],
   "start": {
-    "program": ["reg2.exe", "reG2.app", "reG2-x86_64.AppImage", "reg2"],
+    "program": ["reg2.exe", "reG2.app", "reG2-linux-x86_64.AppImage", "reg2"],
     "env": { "GTA2_LOG_FILE": "{data}/reG2.log" }
   },
   "prepare": {
-    "program": ["reg2.exe", "reG2.app", "reG2-x86_64.AppImage", "reg2"],
+    "program": ["reg2.exe", "reG2.app", "reG2-linux-x86_64.AppImage", "reg2"],
     "args": ["--prepare", "--game={input:game}"],
     "label": "GTA2's game files, copied from your copy",
     "done": ["{data}/data"],

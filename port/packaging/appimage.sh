@@ -1,5 +1,5 @@
 #!/bin/sh
-# appimage.sh <build dir> <deps prefix> <AppImage runtime> <out dir>: reG2-x86_64.AppImage, the
+# appimage.sh <build dir> <deps prefix> <AppImage runtime> <out dir>: reG2-linux-x86_64.AppImage, the
 # linux64 build in the usual AppDir layout (usr/bin, usr/lib, the desktop file, icon and AppStream metainfo,
 # recomplauncher.json at the root) behind the type2 runtime. As the portable build, it brings OpenAL Soft (SDL3 is linked in) and takes glibc, OpenGL,
 # X11, Wayland and sound from the system.
@@ -27,7 +27,7 @@ cp "$HERE/../README.md" "$A/usr/share/doc/reG2/README.md"
 cp -r "$P/licenses" "$A/usr/share/doc/reG2/"
 
 mkdir -p "$OUT"
-NAME=$OUT/reG2-x86_64.AppImage
+NAME=$OUT/reG2-linux-x86_64.AppImage
 mksquashfs "$A" "$A.squashfs" -root-owned -noappend -comp zstd -quiet -no-progress
 cat "$RUNTIME" "$A.squashfs" > "$NAME"
 chmod +x "$NAME"
