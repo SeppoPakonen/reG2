@@ -21,7 +21,6 @@ struct Value
 {
     DWORD mType;
     std::vector<BYTE> mData;
-    bool mFromFile = false; // read from gta2_registry.ini, not written since
 };
 
 struct Key
@@ -289,11 +288,6 @@ void Load()
             }
             SetValue(*pKey, name, type, bytes.data(), bytes.size());
         }
-        auto it = pKey->mValues.find(Lower(name));
-        if (it != pKey->mValues.end())
-        {
-            it->second.second.mFromFile = true;
-        }
     }
     fclose(f);
     if (SetDefaults() | EnableMovieOnce() | ChooseLanguage())
@@ -347,18 +341,6 @@ void SaveUnsaved()
 unsigned port_RegistryGeneration()
 {
     return sGeneration;
-}
-
-bool port_RegistryFromFile(const char* keyPath, const char* name)
-{
-    Load();
-    const auto key = Keys().find(Lower(keyPath));
-    if (key == Keys().end())
-    {
-        return false;
-    }
-    const auto value = key->second.mValues.find(Lower(name));
-    return value != key->second.mValues.end() && value->second.second.mFromFile;
 }
 
 void port_RegistryReadOnly()
