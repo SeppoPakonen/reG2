@@ -43,18 +43,6 @@
       "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/start_mode": "dword:00000001" }
     },
     {
-      "id": "window_size", "label": "Window size", "group": "Screen",
-      "help": "The window's size when it starts. The game draws at the window's size, and keeps the size you drag it to.",
-      "choices": [
-        { "label": "1280 x 720", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_width": "dword:00000500", "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_height": "dword:000002d0" } },
-        { "label": "1600 x 900", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_width": "dword:00000640", "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_height": "dword:00000384" } },
-        { "label": "1920 x 1080", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_width": "dword:00000780", "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_height": "dword:00000438" } },
-        { "label": "2560 x 1440", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_width": "dword:00000a00", "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_window_height": "dword:000005a0" } }
-      ],
-      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/start_mode": "dword:00000001" },
-      "when": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/start_mode": "dword:00000000" }
-    },
-    {
       "id": "frame_rate", "label": "Frame rate", "group": "Screen",
       "help": "The game always runs its 30 steps a second, as the original: higher rates draw smooth frames in between.",
       "choices": [
@@ -77,35 +65,32 @@
       "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_vsync": "dword:00000001" }
     },
     {
-      "id": "texture_filter", "label": "Texture filter", "group": "Graphics",
-      "help": "How textures are smoothed. Bilinear is the original's; Pixelated shows their pixels sharp.",
-      "choices": [
-        { "label": "Bilinear", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_texture_filter": "dword:00000000" } },
-        { "label": "Anisotropic", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_texture_filter": "dword:00000002" } },
-        { "label": "Pixelated", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_texture_filter": "dword:00000003" } },
-        { "label": "Sharp bilinear", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_texture_filter": "dword:00000004" } }
-      ],
-      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_texture_filter": "dword:00000000" }
-    },
-    {
-      "id": "anti_aliasing", "label": "Anti-aliasing", "group": "Graphics",
-      "help": "Smoother edges. The game lowers it to what your graphics card can do.",
-      "choices": [
-        { "label": "Off", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_msaa": "dword:00000000" } },
-        { "label": "2x", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_msaa": "dword:00000002" } },
-        { "label": "4x", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_msaa": "dword:00000004" } },
-        { "label": "8x", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_msaa": "dword:00000008" } }
-      ],
-      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/gl_msaa": "dword:00000000" }
-    },
-    {
-      "id": "show_fps", "label": "Show FPS", "group": "Graphics",
+      "id": "show_fps", "label": "Show FPS", "group": "Screen",
       "help": "The frames drawn per second, in a corner of the screen.",
       "choices": [
         { "label": "Off", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_show_fps": "dword:00000000" } },
         { "label": "On", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_show_fps": "dword:00000001" } }
       ],
       "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_show_fps": "dword:00000000" }
+    },
+    {
+      "id": "lighting", "label": "Lighting", "group": "Game",
+      "help": "Noon: broad daylight, without lights. Dusk: the original's evening light, street lights on. Day and night cycle: day, dusk, night and dawn go by as you play.",
+      "choices": [
+        { "label": "Noon", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/lighting": "dword:00000000" } },
+        { "label": "Dusk (original)", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/lighting": "dword:00000001" } },
+        { "label": "Day and night cycle", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/lighting": "dword:00000002" } }
+      ],
+      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/lighting": "dword:00000001" }
+    },
+    {
+      "id": "controls", "label": "Controls", "group": "Game",
+      "help": "On foot. Classic: the original's tank controls. Twin stick: walk, and aim with the mouse or right stick.",
+      "choices": [
+        { "label": "Classic", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_controls": "dword:00000000" } },
+        { "label": "Twin stick", "set": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_controls": "dword:00000001" } }
+      ],
+      "defaults": { "HKLM\\SOFTWARE\\DMA Design Ltd\\GTA2\\Screen/port_controls": "dword:00000000" }
     }
   ],
   "actions": [
