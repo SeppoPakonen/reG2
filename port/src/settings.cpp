@@ -1212,6 +1212,11 @@ void ApplyStyle(Style style)
     SetStyleSetting(kRetry, enhanced);
     SetStyleSetting(kKfRespawn, enhanced);
     SetStyleSetting(kInfiniteLives, 0);
+    // ENHANCED: a frame each refresh of the screen.
+    if (enhanced)
+    {
+        SetStyleSetting(kFrameLimit, 0);
+    }
     SetStyleSetting(kVsync, 1);
     port_ApplyVsync();
     PortFrameLoop::ApplySettings();
