@@ -44,6 +44,16 @@ class GLRenderer : public IRenderer
 
     // Post effects of the finished frame (bloom); call once before capture and Present.
     void FinishFrame();
+    void SaveStereoEye(s32 eye);
+    bool HasStereoLeftEye() const { return mStereoLeftSaved; }
+    void SetStereoMode(s32 mode) { mStereoMode = mode; }
+    void SetStereoOptions(f32 convergenceFraction, bool swapEyes)
+    {
+        mStereoConvergence = convergenceFraction < 0.0f ? 0.0f : convergenceFraction;
+        mStereoSwapEyes = swapEyes;
+    }
+    s32 StereoMode() const { return mStereoMode; }
+    void PresentStereo(s32 drawableW, s32 drawableH);
     // Draws the finished frame into the default framebuffer, letterboxed.
     void Present(s32 drawableW, s32 drawableH);
     // Draws RGBA rows, top first, into the default framebuffer instead of the frame: as large as fits
@@ -156,6 +166,14 @@ class GLRenderer : public IRenderer
     GLint mUniBlurStep;
     GLuint mComposeProgram;
     GLint mUniBloomIntensity;
+    GLuint mStereoTex[2];
+    GLuint mStereoProgram;
+    GLint mUniStereoLeft, mUniStereoRight, mUniStereoGamma;
+    GLint mUniStereoMode, mUniStereoSwap, mUniStereoConvergence;
+    s32 mStereoMode;
+    f32 mStereoConvergence;
+    bool mStereoSwapEyes;
+    bool mStereoLeftSaved;
     GLuint mVao;
     GLuint mVbo;
     GLuint mLightUbo;

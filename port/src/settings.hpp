@@ -52,6 +52,11 @@ enum Id
     kMinimap,
     kMinimapOnly,
     kMinimapSkin,
+    kStereoMode,
+    kStereoStrength,
+    kStereoZeroDistance,
+    kStereoZeroToPlayer,
+    kStereoSwapEyes,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -120,6 +125,13 @@ bool Minimap();
 bool MinimapOnly();
 // MINIMAP STYLE: the minimap's skin, an index of PortMinimap's kSkins (0 the police scanner, 1 the round radar).
 s32 MinimapSkin();
+// Stereo options: mode (0 off, 1 anaglyph, 2 horizontal interlace, 3 vertical interlace), strength 0-200%,
+// convergence distance in world units, converge-to-player and swap-eyes toggles.
+s32 StereoMode();
+s32 StereoStrength();
+s32 StereoZeroDistance();
+bool StereoZeroToPlayer();
+bool StereoSwapEyes();
 
 // CONTROLS: TWIN STICK moves and aims apart on foot (twin_stick.hpp).
 bool TwinStick();

@@ -74,6 +74,9 @@
 #include "../port/src/options_menu.hpp"
 #include "../port/src/retry.hpp"
 #include "../port/src/settings.hpp"
+void port_StereoBeginEye();
+void port_StereoSaveEye(s32 eye);
+void port_SetStereoOptions(f32 convergencePixels, bool swapEyes);
 #endif
 
 DEFINE_STATIC_GLOBAL(u8, sNetDisconnectPlayersBits, 0x6F56B8);
@@ -1055,7 +1058,40 @@ EXPORT bool ExecuteGameTimed()
 MATCH_FUNC(0x4DA7B0)
 void __stdcall DrawAndFlip()
 {
-    gGame_0x40->Draw();
+#if defined(GTA2_PORT_SDL)
+    if (PortSettings::StereoMode() != 0 && gGame_0x40 && gGame_0x40->mDrawPlayer)
+    {
+        Camera& camera = gGame_0x40->mDrawPlayer->mViewCamera;
+        const Fix16 originalX = camera.mCurPos.mX;
+        const f32 interocular = 0.065f * PortSettings::StereoStrength() / 100.0f;
+        const Fix16 halfInterocular(interocular * 0.5f);
+        Fix16 convergenceDistance(PortSettings::StereoZeroDistance());
+        if (PortSettings::StereoZeroToPlayer() && gGame_0x40->mDrawPlayer->mPlayerPed)
+        {
+            convergenceDistance = camera.mCurPos.mZ + Fix16(8) - gGame_0x40->mDrawPlayer->mPlayerPed->mCam.z;
+        }
+        if (convergenceDistance < Fix16(0.25f))
+        {
+            convergenceDistance = Fix16(0.25f);
+        }
+        const f32 convergenceFraction = interocular * camera.mScreenScale.x.ToFloat() /
+                                        convergenceDistance.ToFloat() / camera.mScreenPxWidth;
+        port_SetStereoOptions(convergenceFraction, PortSettings::StereoSwapEyes());
+        port_StereoBeginEye();
+        camera.mCurPos.mX = originalX - halfInterocular;
+        gGame_0x40->Draw();
+        port_StereoSaveEye(0);
+
+        port_StereoBeginEye();
+        camera.mCurPos.mX = originalX + halfInterocular;
+        gGame_0x40->Draw();
+        camera.mCurPos.mX = originalX;
+    }
+    else
+#endif
+    {
+        gGame_0x40->Draw();
+    }
     pVid_FlipBuffers(gVidSys);
     if (bSkip_lid || bSkip_top || bSkip_bottom || bSkip_left || bSkip_right)
     {

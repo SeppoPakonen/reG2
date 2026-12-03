@@ -321,7 +321,15 @@ void VidSystem::Flip(bool scanSurface)
 
     int w = 0, h = 0;
     mContext->GetDrawableSize(&w, &h);
-    mRenderer.Present(w, h);
+    if (mRenderer.StereoMode() != 0 && mRenderer.HasStereoLeftEye())
+    {
+        mRenderer.SaveStereoEye(1);
+        mRenderer.PresentStereo(w, h);
+    }
+    else
+    {
+        mRenderer.Present(w, h);
+    }
     mContext->SwapBuffers();
     const double tw = mStatsInterval ? Now() : 0.0;
     mRenderer.ThrottleFrames();

@@ -29,6 +29,7 @@ char_type IsWindowedModeAvailable();
 bool port_GameRunning();
 #if defined(GTA2_PORT_SDL)
 void port_SetRenderOptions(bool trueColour, int bloomTenths, bool perPixelLighting, int textureFilter, int msaa, bool softShadows);
+void port_SetStereoMode(s32 mode);
 int port_MaxMsaaSamples();
 unsigned port_RegistryGeneration();
 void port_ApplyVsync();
@@ -61,11 +62,12 @@ const Id kGraphicsSettings[] = {kPreset,
 // there is no OpenAL for 3D sound.
 #if defined(__EMSCRIPTEN__)
 const Id kDisplaySettings[] = {kScreenGroup, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kHudGroup, kHudScale, kSafeArea,
-                               kMinimap, kMinimapSkin, kMinimapOnly};
+                               kMinimap, kMinimapSkin, kMinimapOnly, kStereoMode, kStereoStrength, kStereoZeroDistance,
+                               kStereoZeroToPlayer, kStereoSwapEyes};
 #else
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kVsync, kFrameLimit, kShowFps,
                                kViewGroup, kBrightness, kZoom, kHudGroup, kHudScale, kSafeArea, kMinimap, kMinimapSkin,
-                               kMinimapOnly};
+                               kMinimapOnly, kStereoMode, kStereoStrength, kStereoZeroDistance, kStereoZeroToPlayer, kStereoSwapEyes};
 #endif
 #else
 const Id kGraphicsSettings[] = {kHeadlights, kLightEffects};
@@ -86,7 +88,7 @@ namespace
 const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", L"TEXT SPEED", L"LANGUAGE",
                                        L"FULL SCREEN", L"BRIGHTNESS", L"LIGHTING", L"EXPLODING SCORES", L"FRAME LIMIT",
                                        L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
-                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE"};
+                                        L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"STEREO MODE", L"STEREO STRENGTH", L"ZERO SEPARATION DISTANCE", L"ZERO SEPARATION TO PLAYER", L"SWAP EYES"};
 const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD"};
 
 struct Language
@@ -107,6 +109,7 @@ const s32 kNumTextureFilters = sizeof(kTextureFilters) / sizeof(kTextureFilters[
 // In the order of PortMinimap's kSkins (minimap.cpp).
 const wchar_t* const kMinimapSkins[] = {L"SCANNER", L"RADAR"};
 const s32 kNumMinimapSkins = sizeof(kMinimapSkins) / sizeof(kMinimapSkins[0]);
+const wchar_t* const kStereoModes[] = {L"OFF", L"ANAGLYPH", L"INTERLACED ROWS", L"INTERLACED COLUMNS"};
 const s32 kMsaaValues[] = {0, 2, 4, 8};
 const s32 kNumMsaaValues = sizeof(kMsaaValues) / sizeof(kMsaaValues[0]);
 
@@ -119,6 +122,13 @@ struct Translation
     const wchar_t* mText[4];
 };
 const Translation kTranslations[] = {
+    {L"STEREO MODE", NULL, {L"MODE STÉRÉO", L"STEREO-MODUS", L"MODALITÀ STEREO", L"MODO ESTÉREO"}},
+    {L"STEREO STRENGTH", NULL, {L"FORCE STÉRÉO", L"STEREO-STÄRKE", L"INTENSITÀ STEREO", L"INTENSIDAD ESTÉREO"}},
+    {L"ZERO SEPARATION DISTANCE", NULL, {L"DISTANCE DE CONVERGENCE", L"KONVERGENZABSTAND", L"DISTANZA DI CONVERGENZA", L"DISTANCIA DE CONVERGENCIA"}},
+    {L"ZERO SEPARATION TO PLAYER", NULL, {L"CONVERGENCE SUR LE JOUEUR", L"KONVERGENZ AUF SPIELER", L"CONVERGENZA SUL GIOCATORE", L"CONVERGENCIA EN EL JUGADOR"}},
+    {L"SWAP EYES", NULL, {L"INVERSER LES YEUX", L"AUGEN TAUSCHEN", L"INVERTI OCCHI", L"INTERCAMBIAR OJOS"}},
+    {L"INTERLACED ROWS", NULL, {L"LIGNES ENTRELACÉES", L"ZEILEN-INTERLACE", L"RIGHE INTERLACCIATE", L"LÍNEAS ENTRELAZADAS"}},
+    {L"INTERLACED COLUMNS", NULL, {L"COLONNES ENTRELACÉES", L"SPALTEN-INTERLACE", L"COLONNE INTERLACCIATE", L"COLUMNAS ENTRELAZADAS"}},
     {L"OPTIONS", "options", {}},
     {L"BACK", "back", {}},
     {L"CANCEL", NULL, {L"ANNULER", L"ABBRECHEN", L"ANNULLA", L"CANCELAR"}},
@@ -604,6 +614,16 @@ const char* ScreenName(Id id)
             return "port_minimap_only";
         case kMinimapSkin:
             return "port_minimap_skin";
+        case kStereoMode:
+            return "port_stereo_mode";
+        case kStereoStrength:
+            return "port_stereo_strength";
+        case kStereoZeroDistance:
+            return "port_stereo_zero_distance";
+        case kStereoZeroToPlayer:
+            return "port_stereo_zero_to_player";
+        case kStereoSwapEyes:
+            return "port_stereo_swap_eyes";
         default:
             return "car_headlights";
     }
@@ -642,6 +662,14 @@ s32 ScreenDefault(Id id)
     if (id == kVibration)
     {
         return 1;
+    }
+    if (id == kStereoStrength)
+    {
+        return 100;
+    }
+    if (id == kStereoZeroDistance)
+    {
+        return 16;
     }
     return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation || id == kCrosshair || id == kBlood || id == kUpdateCheck ? 1 : 0;
 }
@@ -973,6 +1001,10 @@ f32 SafeArea()
 Id Requirement(Id id)
 {
 #if defined(GTA2_PORT_SDL)
+    if (id == kStereoStrength || id == kStereoZeroDistance || id == kStereoZeroToPlayer || id == kStereoSwapEyes)
+    {
+        return kStereoMode;
+    }
     if (id == kHeadlights || id == kLightEffects)
     {
         return kPerPixelLighting;
@@ -991,6 +1023,10 @@ Id Requirement(Id id)
 
 bool Enabled(Id id)
 {
+    if (id == kStereoZeroDistance && StereoZeroToPlayer())
+    {
+        return false;
+    }
     const Id requirement = Requirement(id);
     return requirement == kCount || (requirement == kLighting ? DayNightCycle() : Screen(requirement) != 0);
 }
@@ -1074,6 +1110,31 @@ s32 MinimapSkin()
     return Clamp(Screen(kMinimapSkin), 0, kNumMinimapSkins - 1);
 }
 
+s32 StereoMode()
+{
+    return Clamp(Screen(kStereoMode), 0, 3);
+}
+
+s32 StereoStrength()
+{
+    return Clamp(Screen(kStereoStrength), 0, 200);
+}
+
+s32 StereoZeroDistance()
+{
+    return Clamp(Screen(kStereoZeroDistance), 1, 64);
+}
+
+bool StereoZeroToPlayer()
+{
+    return Screen(kStereoZeroToPlayer) != 0;
+}
+
+bool StereoSwapEyes()
+{
+    return Screen(kStereoSwapEyes) != 0;
+}
+
 bool Retry()
 {
     return Screen(kRetry) != 0;
@@ -1149,6 +1210,16 @@ const wchar_t* Help(Id id)
                               : L"THE GAME'S ARROWS AS ALWAYS, WITH THE MINIMAP";
         case kMinimapSkin:
             return MinimapSkin() ? L"A PLAIN ROUND RADAR, AS IN GTA3" : L"A POLICE SCANNER IN THE STYLE OF THE HUD";
+        case kStereoMode:
+            return L"RED-CYAN GLASSES OR ALTERNATING DISPLAY LINES";
+        case kStereoStrength:
+            return L"INTEROCULAR CAMERA SEPARATION, PERCENT OF 6.5 CM";
+        case kStereoZeroDistance:
+            return L"DISTANCE FROM CAMERA WHERE THE EYES ALIGN";
+        case kStereoZeroToPlayer:
+            return L"ALIGN THE EYES AT THE PLAYER'S DEPTH";
+        case kStereoSwapEyes:
+            return L"REVERSE THE LEFT AND RIGHT EYE IMAGES";
 #if defined(GTA2_PORT_SDL)
         case kPreset:
         {
@@ -1272,6 +1343,18 @@ bool Range(Id id, s32* pMin, s32* pMax, s32* pValue)
             *pMax = 23;
             *pValue = StartTime();
             return true;
+#if defined(GTA2_PORT_SDL)
+        case kStereoStrength:
+            *pMin = 0;
+            *pMax = 200;
+            *pValue = StereoStrength();
+            return true;
+        case kStereoZeroDistance:
+            *pMin = 1;
+            *pMax = 64;
+            *pValue = StereoZeroDistance();
+            return true;
+#endif
         default:
             return false;
     }
@@ -1282,6 +1365,7 @@ void ApplyRenderOptions()
 #if defined(GTA2_PORT_SDL)
     port_SetRenderOptions(Screen(kTrueColour) != 0, Clamp(Screen(kBloom), 0, kMaxBloom), Screen(kPerPixelLighting) != 0,
                           kTextureFilterValues[TextureFilterIndex()], kMsaaValues[MsaaIndex()], Screen(kShadows) != 0);
+    port_SetStereoMode(StereoMode());
 #endif
 }
 
@@ -1398,6 +1482,19 @@ void Value(Id id, wchar_t* pOut)
             }
             break;
 #if defined(GTA2_PORT_SDL)
+        case kStereoStrength:
+            swprintf(pOut, L"%d%%", StereoStrength());
+            break;
+        case kStereoZeroDistance:
+            swprintf(pOut, L"%d", StereoZeroDistance());
+            break;
+        case kStereoZeroToPlayer:
+        case kStereoSwapEyes:
+            wcscpy(pOut, Translate(Screen(id) ? L"ON" : L"OFF"));
+            break;
+        case kStereoMode:
+            wcscpy(pOut, Translate(kStereoModes[StereoMode()]));
+            break;
         case kTextureFilter:
             wcscpy(pOut, Translate(kTextureFilters[TextureFilterIndex()]));
             if (TextureFilterIndex() == 0)
@@ -1575,6 +1672,20 @@ void Change(Id id, s32 delta)
             break;
         }
 #if defined(GTA2_PORT_SDL)
+        case kStereoMode:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(StereoMode() + delta, 4));
+            port_SetStereoMode(StereoMode());
+            break;
+        case kStereoStrength:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(StereoStrength() + delta, 0, 200));
+            break;
+        case kStereoZeroDistance:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(StereoZeroDistance() + delta, 1, 64));
+            break;
+        case kStereoZeroToPlayer:
+        case kStereoSwapEyes:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
+            break;
         case kVsync:
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
             port_ApplyVsync();
