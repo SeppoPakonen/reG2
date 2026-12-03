@@ -61,13 +61,14 @@ const Id kGraphicsSettings[] = {kPreset,
 // On the web the page owns full screen, there are no display modes, the frames follow the browser's and
 // there is no OpenAL for 3D sound.
 #if defined(__EMSCRIPTEN__)
-const Id kDisplaySettings[] = {kScreenGroup, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kHudGroup, kHudScale, kSafeArea,
-                               kMinimap, kMinimapSkin, kMinimapOnly, kStereoMode, kStereoStrength, kStereoZeroDistance,
-                               kStereoZeroToPlayer, kStereoSwapEyes};
+const Id kDisplaySettings[] = {kScreenGroup, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom,
+                               kStereoMode, kStereoStrength, kStereoZeroDistance, kStereoZeroToPlayer, kStereoSwapEyes,
+                               kHudGroup, kHudScale, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly};
 #else
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kVsync, kFrameLimit, kShowFps,
-                               kViewGroup, kBrightness, kZoom, kHudGroup, kHudScale, kSafeArea, kMinimap, kMinimapSkin,
-                               kMinimapOnly, kStereoMode, kStereoStrength, kStereoZeroDistance, kStereoZeroToPlayer, kStereoSwapEyes};
+                               kViewGroup, kBrightness, kZoom, kStereoMode, kStereoStrength, kStereoZeroDistance,
+                               kStereoZeroToPlayer, kStereoSwapEyes, kHudGroup, kHudScale, kSafeArea, kMinimap, kMinimapSkin,
+                               kMinimapOnly};
 #endif
 #else
 const Id kGraphicsSettings[] = {kHeadlights, kLightEffects};

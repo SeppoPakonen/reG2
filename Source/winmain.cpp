@@ -1068,14 +1068,22 @@ void __stdcall DrawAndFlip()
         Fix16 convergenceDistance(PortSettings::StereoZeroDistance());
         if (PortSettings::StereoZeroToPlayer() && gGame_0x40->mDrawPlayer->mPlayerPed)
         {
-            convergenceDistance = camera.mCurPos.mZ + Fix16(8) - gGame_0x40->mDrawPlayer->mPlayerPed->mCam.z;
+            Ped* pPlayerPed = gGame_0x40->mDrawPlayer->mPlayerPed;
+            Fix16 playerZ = pPlayerPed->get_cam_z();
+            Car* pPlayerCar = pPlayerPed->get_car();
+            if (pPlayerCar)
+            {
+                playerZ = pPlayerCar->GetZ();
+            }
+            convergenceDistance = camera.mCurPos.mZ + Fix16(8) - playerZ;
         }
         if (convergenceDistance < Fix16(0.25f))
         {
             convergenceDistance = Fix16(0.25f);
         }
+        const s32 screenWidth = camera.mScreenPxWidth > 0 ? camera.mScreenPxWidth : 640;
         const f32 convergenceFraction = interocular * camera.mScreenScale.x.ToFloat() /
-                                        convergenceDistance.ToFloat() / camera.mScreenPxWidth;
+                                        convergenceDistance.ToFloat() / screenWidth;
         port_SetStereoOptions(convergenceFraction, PortSettings::StereoSwapEyes());
         port_StereoBeginEye();
         camera.mCurPos.mX = originalX - halfInterocular;

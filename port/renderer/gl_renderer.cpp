@@ -306,8 +306,9 @@ const char* kStereoFS =
     "void main()\n"
     "{\n"
     "    vec2 uv = vec2(vUV.x, 1.0 - vUV.y);\n"
-    "    vec3 leftEye = texture(uLeftEye, vec2(clamp(uv.x - uConvergence * 0.5, 0.0, 1.0), uv.y)).rgb;\n"
-    "    vec3 rightEye = texture(uRightEye, vec2(clamp(uv.x + uConvergence * 0.5, 0.0, 1.0), uv.y)).rgb;\n"
+    // The camera offsets move left-eye features right and right-eye features left. Sample oppositely to converge.
+    "    vec3 leftEye = texture(uLeftEye, vec2(clamp(uv.x + uConvergence * 0.5, 0.0, 1.0), uv.y)).rgb;\n"
+    "    vec3 rightEye = texture(uRightEye, vec2(clamp(uv.x - uConvergence * 0.5, 0.0, 1.0), uv.y)).rgb;\n"
     "    if (uSwapEyes != 0) { vec3 temp = leftEye; leftEye = rightEye; rightEye = temp; }\n"
     "    vec3 color;\n"
     "    if (uStereoMode == 2) color = (int(gl_FragCoord.y) & 1) == 0 ? leftEye : rightEye;\n"
@@ -1574,7 +1575,8 @@ void GLRenderer::PresentStereo(s32 drawableW, s32 drawableH)
     gl.glUniform1i(mUniStereoMode, mStereoMode);
     gl.glUniform1i(mUniStereoSwap, mStereoSwapEyes ? 1 : 0);
     gl.glUniform1f(mUniStereoConvergence, mStereoConvergence);
-    const GLint sampler = (w == mTargetW && h == mTargetH) ? mSamplerNearest : mSamplerLinear;
+    // Convergence shifts are often fractional pixels; nearest sampling would quantize them away.
+    const GLint sampler = mSamplerLinear;
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, mStereoTex[0]);
     gl.glBindSampler(0, sampler);
