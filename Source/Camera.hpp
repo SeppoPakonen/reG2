@@ -107,20 +107,62 @@ class Camera
     {
         Fix16_Point_POD screen_pos;
         Fix16 u = mCurPos.mZ - z;
-        Fix16 denom = Fix16(u.mValue + kFpEight_676840.mValue, 0);
-        if (denom.mValue <= 0)
+#if defined(GTA2_PORT)
+        // Port: if the target is at or behind the near plane, denom <= 0 makes the divide blow up.
+        const s32 denom_raw = u.mValue + kFpEight_676840.mValue;
+        if (denom_raw <= 0)
         {
             screen_pos.x = Fix16(-100);
             screen_pos.y = Fix16(-100);
             return screen_pos;
         }
-        Fix16 t(kOne_67681C / denom);
+        Fix16 t(kOne_67681C / Fix16(denom_raw, 0));
+        // Use saturating arithmetic to avoid 32-bit overflow that triggers debug asserts in
+        // Fix16::operator* (abort). The result clamps so far targets land off-screen,
+        // which IsCoordsPosVisible reports as not visible.
+        s32 dx = Camera_WtsSubSat(x.mValue, mCurPos.mX.mValue);
+        s32 dy = Camera_WtsSubSat(y.mValue, mCurPos.mY.mValue);
+        s32 px = Camera_WtsMulSat(dx, mScreenScale.y.mValue);
+        s32 py = Camera_WtsMulSat(dy, mScreenScale.y.mValue);
+        s32 sx = Camera_WtsMulSat(px, t.mValue);
+        s32 sy = Camera_WtsMulSat(py, t.mValue);
+        screen_pos.x = Fix16(Camera_WtsAddSat(sx, 320 << 14), 0);
+        screen_pos.y = Fix16(Camera_WtsAddSat(sy, 240 << 14), 0);
+#else
+        Fix16 t(kOne_67681C / Fix16(u.mValue + kFpEight_676840.mValue, 0));
 
         screen_pos.x = (((x - mCurPos.mX) * mScreenScale.y) * t) + Fix16(320);
         screen_pos.y = (((y - mCurPos.mY) * mScreenScale.y) * t) + Fix16(240);
-
+#endif
         return screen_pos;
     }
+
+#if defined(GTA2_PORT)
+    // Port-only saturating helpers for WorldToScreen (see its comment). Omitted outside port builds.
+    static inline s32 Camera_WtsSubSat(s32 a, s32 b)
+    {
+        __int64 p = static_cast<__int64>(a) - b;
+        if (p > 0x7FFFFFFFLL) return 0x7FFFFFFF;
+        if (p < -0x7FFFFFFFLL - 1) return -0x7FFFFFFF - 1;
+        return static_cast<s32>(p);
+    }
+
+    static inline s32 Camera_WtsMulSat(s32 a, s32 b)
+    {
+        __int64 p = (static_cast<__int64>(a) * b) >> 14;
+        if (p > 0x7FFFFFFFLL) return 0x7FFFFFFF;
+        if (p < -0x7FFFFFFFLL - 1) return -0x7FFFFFFF - 1;
+        return static_cast<s32>(p);
+    }
+
+    static inline s32 Camera_WtsAddSat(s32 a, s32 b)
+    {
+        __int64 p = static_cast<__int64>(a) + b;
+        if (p > 0x7FFFFFFFLL) return 0x7FFFFFFF;
+        if (p < -0x7FFFFFFFLL - 1) return -0x7FFFFFFF - 1;
+        return static_cast<s32>(p);
+    }
+#endif // GTA2_PORT
 
     // 9.6f 0x45AEA0
     inline bool IsSpriteInBounds(Sprite* pSprite, Fix16 margin)
