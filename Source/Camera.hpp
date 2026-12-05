@@ -107,7 +107,14 @@ class Camera
     {
         Fix16_Point_POD screen_pos;
         Fix16 u = mCurPos.mZ - z;
-        Fix16 t(kOne_67681C / Fix16(u.mValue + kFpEight_676840.mValue, 0));
+        Fix16 denom = Fix16(u.mValue + kFpEight_676840.mValue, 0);
+        if (denom.mValue <= 0)
+        {
+            screen_pos.x = Fix16(-100);
+            screen_pos.y = Fix16(-100);
+            return screen_pos;
+        }
+        Fix16 t(kOne_67681C / denom);
 
         screen_pos.x = (((x - mCurPos.mX) * mScreenScale.y) * t) + Fix16(320);
         screen_pos.y = (((y - mCurPos.mY) * mScreenScale.y) * t) + Fix16(240);
