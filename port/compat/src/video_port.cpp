@@ -4,7 +4,7 @@
 #include "../../net/eval/sim_bench.hpp"
 #include "../../renderer/gl_context.hpp"
 #include "../../renderer/vid_system.hpp"
-#include "../../src/settings.hpp"
+#include "../../src/settings.hpp" // STEREO MODE, for the renderer at each flip
 #include <stdlib.h>
 #include <vector>
 
@@ -91,14 +91,8 @@ void port_SetRenderOptions(bool trueColour, int bloomTenths, bool perPixelLighti
     }
 }
 
-void port_SetStereoMode(s32 mode)
-{
-    if (sVidSystem)
-    {
-        sVidSystem->Renderer().SetStereoMode(mode);
-    }
-}
-
+// STEREO (src/stereo.cpp): each eye's frame drawn on a cleared target, the left one kept after its post effects; the
+// flip keeps the right one and shows both.
 void port_StereoBeginEye()
 {
     if (sVidSystem)
@@ -134,6 +128,17 @@ bool port_SoftShadows()
 int port_MaxMsaaSamples()
 {
     return sVidSystem && sVidSystem->Renderer().MaxSamples() > 0 ? sVidSystem->Renderer().MaxSamples() : 8;
+}
+
+void port_GbhContextRestored();
+
+void port_RecoverGLContext()
+{
+    SDL_Log("OpenGL context lost: the renderer is made again");
+    if (sVidSystem && sVidSystem->RecoverContext())
+    {
+        port_GbhContextRestored();
+    }
 }
 
 unsigned port_FrameCount()
@@ -417,18 +422,20 @@ void port_UpdateGameResolution()
 {
     int w;
     int h;
-#if defined(__EMSCRIPTEN__)
-    // The page's canvas is the screen, full screen or not; the browser's screen size says nothing about it.
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+    // The page's canvas (or the Android window) is the screen, full screen or not; the browser's screen size says nothing about it.
     int canvasW = 0;
     int canvasH = 0;
     SDL_Window* pWindow = port_MainSDLWindow();
     if (pWindow && SDL_GetWindowSizeInPixels(pWindow, &canvasW, &canvasH) && canvasW > 0 && canvasH > 0)
     {
         GameSize(canvasW, canvasH, &w, &h);
+#if defined(__EMSCRIPTEN__)
         if (w != (int)ScreenGet("full_width", 0) || h != (int)ScreenGet("full_height", 0))
         {
             port_WebCanvasResized();
         }
+#endif
         ScreenSet("full_width", w);
         ScreenSet("full_height", h);
         ScreenSet("window_width", w);
@@ -578,6 +585,19 @@ VID_EXPORT s32 GTA2_CC Vid_SetMode(SVideo* pVideo, HWND hWnd, s32 modeId)
             return 1;
         }
         port_ApplyVsync();
+        const GLRenderer& renderer = pSys->Renderer();
+        if (renderer.MaxLights() == 0)
+        {
+            SDL_Log("OpenGL: no enhanced scene program, the original's rendering only: %s", renderer.LightsError());
+        }
+        else if (renderer.MaxLights() < 256)
+        {
+            SDL_Log("OpenGL: %d dynamic lights at most, the driver's limit", renderer.MaxLights());
+        }
+        if (renderer.MsaaInTileMemory())
+        {
+            SDL_Log("OpenGL: anti-aliasing resolved in tile memory (EXT_multisampled_render_to_texture)");
+        }
     }
     pSys->SetMode(modeId, w, h);
     SDL_Log("Vid_SetMode %d: done", modeId);

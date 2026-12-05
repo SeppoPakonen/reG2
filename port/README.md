@@ -8,7 +8,8 @@ Native builds of the decompiled game with clang, 64-bit and 32-bit. Plan: `docs/
 | Linux (i686) | the same, with the host's 32-bit libraries | `toolchain-linux32-clang.cmake` |
 | Windows (MinGW, x86_64) | the same as Linux | `toolchain-mingw64-clang.cmake` |
 | Windows (MinGW, i686) | the same as Linux; `-DGTA2_PORT_DIRECTX=ON` for DMA's DirectX, Miles and Bink DLLs | `toolchain-mingw32-clang.cmake` |
-| macOS (universal: arm64 and x86_64) | the same as Linux, OpenGL 3.3 core; makes `reG2.app` (untested) | none (Xcode's clang) |
+| macOS (universal: arm64 and x86_64) | the same as Linux, OpenGL 3.3 core; makes `reG2.app` | none (Xcode's clang) |
+| Android (arm64) | the same as Linux, OpenGL ES 3.0, touch controls; an APK made with Gradle ([android/README.md](android/README.md)) | the NDK's |
 
 ## Windows
 
@@ -32,6 +33,12 @@ for arm64 and x86_64 in one go, `packaging/build.sh macos` the universal app, `p
 (the `macos` job of `.github/workflows/port.yml`, on an Intel runner). `lipo` checks that every library and the
 executable hold both architectures. The OpenGL declarations come from `renderer/khronos`, the
 Khronos headers, which macOS lacks.
+
+## Android
+
+An arm64 APK: SDL's Android activity around the game built as `libmain.so` from this CMake project, the setup with
+SDL's dialogs, and touch controls. `android/deps.sh` builds the libraries with
+the NDK, then Gradle the APK; [android/README.md](android/README.md) has the steps.
 
 ## Linux
 
@@ -67,11 +74,13 @@ They also take the mouse: pointing selects, a click enters or changes a value, t
 button goes back, the wheel changes a value; the cursor shows while the mouse is in use over a menu.
 Each control has a key, a second key (ALTERNATE: a key, a mouse button or a wheel notch, by default
 WASD by their position (ZQSD on AZERTY) to move, F to enter or exit, E for the horn, the left button to attack
-and the wheel to change weapons; Delete clears it) and a gamepad input. F1 to F12 cannot be bound: they keep their
+and the wheel to change weapons; Delete clears it) and a gamepad input. F3 to F12 cannot be bound: they keep their
 own uses (F7 the brief, F9 the zone name, F10 the network chat).
 The original's SPECIAL 1 is HORN OR TAUNT (C by default), SPECIAL 2 is LOOK AROUND, and SPECIAL 3,
 which the game never reads, is not listed but keeps its bindings. Saved bindings keep their keys.
-SCORES, after LOOK AROUND, shows a network game's scoreboard while held (Tab by default; on a gamepad, Back held).
+PREVIOUS STATION and NEXT STATION change the car radio's station as the original's F1 and F2 (their default keys; no
+gamepad input by default), its name shown where the car's shows; a network game has no radio.
+SCORES, after them, shows a network game's scoreboard while held (Tab by default; on a gamepad, Back held).
 When another control has SCORES' key too (an older profile's HORN OR TAUNT on Tab), a network game only shows the board.
 CONTROLS on the controls page chooses how the player walks on foot: CLASSIC, the original's tank
 controls, or TWIN STICK, which moves and aims apart, both relative to the screen.
@@ -195,7 +204,7 @@ PIXELATED: the game's textures drawn as sharp squares of texels, the menus left 
 Their settings are grouped under small titles, and the less common ones say under the page what they
 do, or what their value does (PRESET, LIGHTING, FRAME LIMIT, CONTROLS, AIM CAMERA, STRAFE ANIMATION).
 In a game, Escape opens the same menu as a pause menu, with RESUME, RADIO (in a car with a radio: its station by
-name, Left and Right or Enter to change it, as F1 and F2 did), MAP (the city, also M in game; see
+name, Left and Right or Enter to change it, as PREVIOUS STATION and NEXT STATION do), MAP (the city, also M in game; see
 [docs/minimap](docs/minimap/README.md#in-the-game)), STATISTICS (the original pause screen's lines),
 MISSION TRANSCRIPT (the last mission messages, newest first), LOAD GAME and QUIT GAME. The hints under the pages show the keys, or once a pad is used its
 buttons: PlayStation's symbols on a PlayStation pad, otherwise Xbox's pictures with the letters
@@ -469,6 +478,7 @@ the AppImage in a clean Debian, Ubuntu or Arch Linux container with the librarie
 | `GTA2_AO_DEBUG=1` | AMBIENT OCCLUSION alone, in grey, on the surfaces it applies to |
 | `GTA2_HAZE_DEBUG=1` | FIRE EFFECTS' heat haze: its heat shown as a colour ramp |
 | `GTA2GL_CAPTURE=<dir>,<frame>,<a>-<b>,...` | write those frames as BMP (the first frame drawn at each); `GTA2GL_CAPTURE_FLIPS=1` counts presented frames instead |
+| `GTA2GL_MSAA_BLIT=1` | anti-aliasing resolved by a blit even where the GPU can resolve it in its tile memory (`EXT_multisampled_render_to_texture`), to compare |
 | `GTA2_LOOP_STATS=1` | logic steps and frames per second on stderr, every 5 seconds |
 | `GTA2_LOOP_TRACE=<file>` | the player's and the camera's position after each step (`S`) and as drawn (`D`), in a network game the other players' too (`p<slot>`); then the player's place its markers are drawn at against its sprite (`pedcam`), each exploding score's size (`score`) and how far objects on cars are drawn off their car (`attached`, blocks), and each burning car's flames (`flames <car sprite> <flame sprite>@<x>,<y>`); last the time (`ns`) and the game's tick (`tick`) |
 | `GTA2_TEST_SCORE=<step>,...` | an exploding score over the player at those steps (for the trace) |

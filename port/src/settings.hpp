@@ -52,6 +52,11 @@ enum Id
     kMinimap,
     kMinimapOnly,
     kMinimapSkin,
+    kCarCamera,
+    kCarZoom,
+    kTouchControls,
+    kTouchSize,
+    kTouchOpacity,
     kStereoMode,
     kStereoStrength,
     kStereoZeroDistance,
@@ -67,6 +72,8 @@ enum Id
     kScreenGroup,
     kViewGroup,
     kHudGroup,
+    kTouchGroup,
+    kStereoGroup,
     kGroupsEnd,
 };
 
@@ -77,6 +84,8 @@ extern const Id kGraphicsSettings[];
 extern const s32 kNumGraphicsSettings;
 extern const Id kDisplaySettings[];
 extern const s32 kNumDisplaySettings;
+extern const Id kStereoSettings[];
+extern const s32 kNumStereoSettings;
 extern const Id kSoundSettings[];
 extern const s32 kNumSoundSettings;
 
@@ -125,8 +134,9 @@ bool Minimap();
 bool MinimapOnly();
 // MINIMAP STYLE: the minimap's skin, an index of PortMinimap's kSkins (0 the police scanner, 1 the round radar).
 s32 MinimapSkin();
-// Stereo options: mode (0 off, 1 anaglyph, 2 horizontal interlace, 3 vertical interlace), strength 0-200%,
-// convergence distance in world units, converge-to-player and swap-eyes toggles.
+// STEREO (stereo.hpp): the mode (0 off, 1 red-cyan, 2 green-magenta, 3 interlaced rows, 4 interlaced columns), the eyes'
+// separation in percent of the default (0-200), the depth where the eyes' images meet (the camera's height over it plus 8,
+// the game's projection's), that depth at the player's instead, and the eyes swapped.
 s32 StereoMode();
 s32 StereoStrength();
 s32 StereoZeroDistance();
@@ -166,6 +176,12 @@ void ApplyInfiniteLives(bool demo);
 // What the setting does, or its value where that is not plain, on two lines at most under the page; NULL if
 // nothing. A setting with help has it for every value.
 const wchar_t* Help(Id id);
+
+// TOUCH CONTROLS (touch_controls.hpp): 0 AUTO, shown while the touch screen is the input in use, 1 ON, 2 OFF; their
+// SIZE (1 the usual) and OPACITY (0 to 1).
+s32 TouchControls();
+f32 TouchSize();
+f32 TouchOpacity();
 
 // SAFE AREA: the part of the screen's width or height kept clear at each edge, 0 to 0.1.
 f32 SafeArea();

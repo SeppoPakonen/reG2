@@ -26,7 +26,6 @@
     X(PFNGLBINDTEXTUREPROC, glBindTexture)                                 \
     X(PFNGLTEXIMAGE2DPROC, glTexImage2D)                                   \
     X(PFNGLTEXSUBIMAGE2DPROC, glTexSubImage2D)                             \
-    X(PFNGLCOPYTEXSUBIMAGE2DPROC, glCopyTexSubImage2D)                     \
     X(PFNGLTEXIMAGE3DPROC, glTexImage3D)                                   \
     X(PFNGLTEXPARAMETERIPROC, glTexParameteri)                             \
     X(PFNGLACTIVETEXTUREPROC, glActiveTexture)                             \

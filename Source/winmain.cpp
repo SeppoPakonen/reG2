@@ -65,7 +65,7 @@
 #include "sprite.hpp"
 #include "TextTable.hpp"
 #if defined(GTA2_PORT)
-// Port: AUTOSAVE, the places explored, the frame loop, the MINIMAP, the settings menu, RETRY JOBS and INFINITE LIVES.
+// Port: AUTOSAVE, the places explored, the frame loop, the MINIMAP, the settings menu, RETRY JOBS, INFINITE LIVES and STEREO.
 #include "../port/src/autosave.hpp"
 #include "../port/src/explored.hpp"
 #include "../port/src/frame_loop.hpp"
@@ -74,9 +74,7 @@
 #include "../port/src/options_menu.hpp"
 #include "../port/src/retry.hpp"
 #include "../port/src/settings.hpp"
-void port_StereoBeginEye();
-void port_StereoSaveEye(s32 eye);
-void port_SetStereoOptions(f32 convergencePixels, bool swapEyes);
+#include "../port/src/stereo.hpp"
 #endif
 
 DEFINE_STATIC_GLOBAL(u8, sNetDisconnectPlayersBits, 0x6F56B8);
@@ -1059,43 +1057,8 @@ MATCH_FUNC(0x4DA7B0)
 void __stdcall DrawAndFlip()
 {
 #if defined(GTA2_PORT_SDL)
-    if (PortSettings::StereoMode() != 0 && gGame_0x40 && gGame_0x40->mDrawPlayer)
-    {
-        Camera& camera = gGame_0x40->mDrawPlayer->mViewCamera;
-        const Fix16 originalX = camera.mCurPos.mX;
-        const f32 interocular = 0.065f * PortSettings::StereoStrength() / 100.0f;
-        const Fix16 halfInterocular(interocular * 0.5f);
-        Fix16 convergenceDistance(PortSettings::StereoZeroDistance());
-        if (PortSettings::StereoZeroToPlayer() && gGame_0x40->mDrawPlayer->mPlayerPed)
-        {
-            Ped* pPlayerPed = gGame_0x40->mDrawPlayer->mPlayerPed;
-            Fix16 playerZ = pPlayerPed->get_cam_z();
-            Car* pPlayerCar = pPlayerPed->get_car();
-            if (pPlayerCar)
-            {
-                playerZ = pPlayerCar->GetZ();
-            }
-            convergenceDistance = camera.mCurPos.mZ + Fix16(8) - playerZ;
-        }
-        if (convergenceDistance < Fix16(0.25f))
-        {
-            convergenceDistance = Fix16(0.25f);
-        }
-        const s32 screenWidth = camera.mScreenPxWidth > 0 ? camera.mScreenPxWidth : 640;
-        const f32 convergenceFraction = interocular * camera.mScreenScale.x.ToFloat() /
-                                        convergenceDistance.ToFloat() / screenWidth;
-        port_SetStereoOptions(convergenceFraction, PortSettings::StereoSwapEyes());
-        port_StereoBeginEye();
-        camera.mCurPos.mX = originalX - halfInterocular;
-        gGame_0x40->Draw();
-        port_StereoSaveEye(0);
-
-        port_StereoBeginEye();
-        camera.mCurPos.mX = originalX + halfInterocular;
-        gGame_0x40->Draw();
-        camera.mCurPos.mX = originalX;
-    }
-    else
+    // Port: STEREO draws the frame once for each eye (port/src/stereo.cpp).
+    if (!PortStereo::Draw())
 #endif
     {
         gGame_0x40->Draw();
