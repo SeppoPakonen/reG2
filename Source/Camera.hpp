@@ -85,9 +85,30 @@ class Camera
 
     void ProjectWorldToScreen_4B90E0(Fix16 x, Fix16 y, Fix16 z, Fix16* pOutX, Fix16* pOutY)
     {
+#if defined(GTA2_PORT)
+        // Port: saturating arithmetic + denom guard (same issues as WorldToScreen).
+        Fix16 u = mCurPos.mZ - z;
+        const s32 denom_raw = u.mValue + kFpEight_676840.mValue;
+        if (denom_raw <= 0)
+        {
+            *pOutX = Fix16(-100);
+            *pOutY = Fix16(-100);
+            return;
+        }
+        Fix16 t(kOne_67681C / Fix16(denom_raw, 0));
+        s32 dx = Camera_WtsSubSat(x.mValue, mCurPos.mX.mValue);
+        s32 dy = Camera_WtsSubSat(y.mValue, mCurPos.mY.mValue);
+        s32 px = Camera_WtsMulSat(dx, mScreenScale.x.mValue);
+        s32 py = Camera_WtsMulSat(dy, mScreenScale.x.mValue);
+        s32 sx = Camera_WtsMulSat(px, t.mValue);
+        s32 sy = Camera_WtsMulSat(py, t.mValue);
+        *pOutX = Fix16(Camera_WtsAddSat(sx, mScreenPxCenterX << 14), 0);
+        *pOutY = Fix16(Camera_WtsAddSat(sy, mScreenPxCenterY << 14), 0);
+#else
         Fix16 scale = kFpOne_702DE4 / ((kFpEight_702E04 - z) + mCurPos.mZ);
         *pOutX = (((x - mCurPos.mX) * mScreenScale.x) * scale) + Fix16(mScreenPxCenterX);
         *pOutY = (((y - mCurPos.mY) * mScreenScale.x) * scale) + Fix16(mScreenPxCenterY);
+#endif
     }
 
     // 9.6f 0x475B60
