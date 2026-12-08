@@ -89,6 +89,8 @@ const char* kSceneVS =
     "layout(location = 7) in float aAo;\n"
     "uniform vec2 uScale;\n"
     "uniform vec2 uOffset;\n"
+    "uniform sampler2D uHeightmapTex;\n"
+    "uniform float uHeightmapScale;\n"
     "out vec4 vCol;\n"
     "out vec2 vUV;\n"
     "out vec3 vWorld;\n"
@@ -100,7 +102,9 @@ const char* kSceneVS =
     "{\n"
     "    float w = 1.0 / max(aPos.z, 1e-7);\n"
     "    vec2 p = (aPos.xy + uOffset) * uScale;\n"
-    "    gl_Position = vec4((p.x - 1.0) * w, (p.y - 1.0) * w, 0.0, w);\n"
+    "    float height = texture(uHeightmapTex, aUV).r * uHeightmapScale;\n"
+    "    vec3 displaced = aPos + vec3(0.0f, height, 0.0f);\n"
+    "    gl_Position = vec4((displaced.x - 1.0) * w, (displaced.y - 1.0) * w, 0.0, w);\n"
     "    vCol = aCol;\n"
     "    vUV = aUV;\n"
     "    vWorld = aWorld;\n"
@@ -123,6 +127,10 @@ const char* kSceneFS =
     "vec3 gHaze;\n"
     "uniform float uUnlitAmbient;\n"
     "uniform int uShadow;\n"
+    "uniform int uHeightmap;\n"
+    "uniform sampler2D uHeightmapTex;\n"
+    "uniform sampler2D uNormalmapTex;\n"
+    "uniform float uHeightmapScale;\n"
     "layout(std140) uniform Lights\n"
     "{\n"
     "    vec4 uLightPos[MAX_LIGHTS];\n" // xyz, radius
@@ -646,6 +654,10 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
         sp.mAmbient = gl.glGetUniformLocation(sp.mId, "uAmbient");
         sp.mUnlitAmbient = gl.glGetUniformLocation(sp.mId, "uUnlitAmbient");
         sp.mShadow = gl.glGetUniformLocation(sp.mId, "uShadow");
+        sp.mHeightmap = gl.glGetUniformLocation(sp.mId, "uHeightmap");
+        sp.mHeightmapTex = gl.glGetUniformLocation(sp.mId, "uHeightmapTex");
+        sp.mNormalmapTex = gl.glGetUniformLocation(sp.mId, "uNormalmapTex");
+        sp.mHeightmapScale = gl.glGetUniformLocation(sp.mId, "uHeightmapScale");
         gl.glUseProgram(sp.mId);
         gl.glUniform1i(gl.glGetUniformLocation(sp.mId, "uTex"), 0);
     }
@@ -1181,6 +1193,10 @@ RTexture* GLRenderer::CreateTexture()
     pTex->mWidth = 0;
     pTex->mHeight = 0;
     pTex->mLevels = 1;
+    pTex->mHeightmapId = 0;
+    pTex->mNormalmapId = 0;
+    pTex->mHasHeightmap = 0;
+    pTex->mHasNormalmap = 0;
 #if defined(GTA2GL_KEEP_TEXTURES)
     pTex->mMipmaps = RMIP_NONE;
     mTextures.insert(pTex);
@@ -1264,6 +1280,33 @@ void GLRenderer::UploadTexture(RTexture* pTex, s32 width, s32 height, const u32*
     pTex->mLevels = levels;
 }
 
+void GLRenderer::UploadPBR(RTexture* pTex, s32 width, s32 height, const u8* pHeight, const u32* pNormal)
+{
+    if (!mReady || !pTex || width <= 0 || height <= 0 || !pHeight || !pNormal)
+    {
+        return;
+    }
+    // Upload heightmap (R8: one byte per pixel of height)
+    if (!pTex->mHasHeightmap)
+    {
+        gl.glGenTextures(1, &pTex->mHeightmapId);
+        pTex->mHasHeightmap = 1;
+    }
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glBindTexture(GL_TEXTURE_2D, pTex->mHeightmapId);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, pHeight);
+
+    // Upload normal map (RG8: two bytes per pixel: r, g)
+    if (!pTex->mHasNormalmap)
+    {
+        gl.glGenTextures(1, &pTex->mNormalmapId);
+        pTex->mHasNormalmap = 1;
+    }
+    gl.glActiveTexture(GL_TEXTURE1);
+    gl.glBindTexture(GL_TEXTURE_2D, pTex->mNormalmapId);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, width, height, 0, GL_RG, GL_UNSIGNED_BYTE, pNormal);
+}
+
 void GLRenderer::FreeTexture(RTexture* pTex)
 {
     if (!pTex)
@@ -1275,9 +1318,20 @@ void GLRenderer::FreeTexture(RTexture* pTex)
         Flush();
         mBatchTex = 0;
     }
-    if (mReady && pTex->mId)
+    if (mReady)
     {
-        gl.glDeleteTextures(1, &pTex->mId);
+        if (pTex->mId)
+        {
+            gl.glDeleteTextures(1, &pTex->mId);
+        }
+        if (pTex->mHasHeightmap)
+        {
+            gl.glDeleteTextures(1, &pTex->mHeightmapId);
+        }
+        if (pTex->mHasNormalmap)
+        {
+            gl.glDeleteTextures(1, &pTex->mNormalmapId);
+        }
     }
 #if defined(GTA2GL_KEEP_TEXTURES)
     mTextures.erase(pTex);
@@ -1560,7 +1614,7 @@ void GLRenderer::ApplyState(u32 state)
     {
         gl.glDisable(GL_BLEND);
     }
-    const SceneProgram& sp = mScene[mActiveScene];
+    SceneProgram& sp = mScene[mActiveScene];
     gl.glUniform1i(sp.mAlphaTest, (state & RS_ALPHA_TEST) ? 1 : 0);
     gl.glUniform1i(sp.mUseTex, (state & RS_NO_TEXTURE) ? 0 : 1);
     if (mActiveScene == 1)
@@ -1572,6 +1626,16 @@ void GLRenderer::ApplyState(u32 state)
         gl.glUniform3f(sp.mAmbient, mAmbient[0], mAmbient[1], mAmbient[2]);
         gl.glUniform1f(sp.mUnlitAmbient, mUnlitAmbient);
         gl.glUniform1i(sp.mShadow, (state & RS_SHADOW) ? 1 : 0);
+        // PBR heightmap billboard displacement: RS_HEIGHTMAP enables vertex displacement by the
+        // texture's heightmap. Requires mActiveScene == 1 (enhanced) and texture to have heightmap.
+        gl.glUniform1i(sp.mHeightmap, (state & RS_HEIGHTMAP) ? 1 : 0);
+        sp.mHeightmapTex = gl.glGetUniformLocation(sp.mId, "uHeightmapTex");
+        sp.mNormalmapTex = gl.glGetUniformLocation(sp.mId, "uNormalmapTex");
+        sp.mHeightmapScale = gl.glGetUniformLocation(sp.mId, "uHeightmapScale");
+        if (state & RS_HEIGHTMAP) {
+            gl.glUniform1i(sp.mHeightmapTex, 1);
+            gl.glUniform1f(sp.mHeightmapScale, 1.0f);
+        }
         static const char* sAoDebug = getenv("GTA2_AO_DEBUG");
         gl.glUniform1f(mUniAo, mAoStrength);
         gl.glUniform1i(mUniAoDebug, sAoDebug && atoi(sAoDebug) ? 1 : 0);
@@ -1663,6 +1727,17 @@ void GLRenderer::Flush()
     const bool mipmap = mOptions.Mipmaps() && mBatchTex && mBatchTex->mLevels > 1 &&
                         (state & (RS_FILTER_LINEAR | RS_PIXEL_EXACT)) == RS_FILTER_LINEAR;
     ApplyState(mipmap ? state | kStateMipmap : state);
+    // PBR heightmap billboard displacement: bind heightmap and normalmap textures
+    if (state & RS_HEIGHTMAP && scene == 1) {
+        gl.glActiveTexture(GL_TEXTURE1);
+        gl.glBindTexture(GL_TEXTURE_2D, mBatchTex->mHeightmapId);
+        gl.glUniform1i(mScene[scene].mHeightmapTex, 1);
+        gl.glUniform1f(mScene[scene].mHeightmapScale, 1.0f);
+        gl.glActiveTexture(GL_TEXTURE2);
+        gl.glBindTexture(GL_TEXTURE_2D, mBatchTex->mNormalmapId);
+        gl.glUniform1i(mScene[scene].mNormalmapTex, 1);
+        gl.glUniform1f(mScene[scene].mNormalmapScale, 0.5f);
+    }
     gl.glDrawArrays(GL_TRIANGLES, 0, (GLsizei)mBatch.size());
     mDrawCalls++;
     mVertices += (u32)mBatch.size();

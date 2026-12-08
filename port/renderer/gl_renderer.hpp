@@ -19,6 +19,13 @@ struct RTexture
     s32 mWidth;
     s32 mHeight;
     s32 mLevels; // mip levels uploaded, 1 for the base level only
+    // PBR heightmap support (Phase 3 of the PBR heightmap plan):
+    // heightmap and normal map textures referenced by the draw, if the
+    // renderer's heightmap variant is used for this texture.
+    GLuint mHeightmapId;
+    GLuint mNormalmapId;
+    s32 mHasHeightmap;
+    s32 mHasNormalmap;
 #if defined(GTA2GL_KEEP_TEXTURES)
     std::vector<u32> mCopy; // the last upload
     RMipmaps mMipmaps;
@@ -105,6 +112,8 @@ class GLRenderer : public IRenderer
     RTexture* CreateTexture();
     void UploadTexture(RTexture* pTex, s32 width, s32 height, const u32* pRgba, RMipmaps mipmaps);
     void FreeTexture(RTexture* pTex);
+    // Upload a heightmap (R) and normal map (RGBA) pair tied to pTex.
+    void UploadPBR(RTexture* pTex, s32 width, s32 height, const u8* pHeight, const u32* pNormal);
     void BeginScene();
     void EndScene();
     void DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex, u32 state);
@@ -178,11 +187,11 @@ class GLRenderer : public IRenderer
     s32 mMaxSamples;
 
     // Scene programs: 0 faithful, 1 enhanced (bloom output, per pixel lighting).
-    struct SceneProgram
-    {
-        GLuint mId;
-        GLint mScale, mOffset, mAlphaTest, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient, mShadow;
-    };
+        struct SceneProgram
+        {
+            GLuint mId;
+            GLint mScale, mOffset, mAlphaTest, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient, mShadow, mHeightmap, mHeightmapTex, mNormalmapTex, mHeightmapScale, mNormalmapScale, m3DModel; // 0=billboard quad, 1=3D model with heightfield displacement
+        };
     SceneProgram mScene[2];
     int mActiveScene;
     GLuint mProgram; // enhanced scene program, 0 if none could be built

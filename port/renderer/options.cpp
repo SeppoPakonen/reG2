@@ -86,6 +86,18 @@ void OptionsFile::Load()
             {
                 o.mSoftShadows = value != 0.0f;
             }
+            else if (key == "3d_models")
+            {
+                o.m3DModels = value != 0.0f;
+            }
+            else if (key == "3d_model_detail")
+            {
+                o.mModelDetail = (u32)Clamp01(value) * 7.0f;
+                if (o.mModelDetail < 3)
+                {
+                    o.mModelDetail = 3;
+                }
+            }
         }
         fclose(f);
     }
@@ -113,6 +125,17 @@ void OptionsFile::Load()
     if (const char* e = getenv("GTA2GL_SOFT_SHADOWS"))
     {
         o.mSoftShadows = atoi(e) != 0;
+    }
+    if (const char* e = getenv("GTA2GL_3D_MODELS"))
+    {
+        o.m3DModels = atoi(e) != 0;
+    }
+    if (const char* e = getenv("GTA2GL_3D_MODEL_DETAIL"))
+    {
+        u32 d = atoi(e);
+        if (d < 3) d = 3;
+        if (d > 7) d = 7;
+        o.mModelDetail = d;
     }
     mConfigured = o;
     Update();
@@ -151,7 +174,7 @@ void OptionsFile::Update()
     next.mGeneration = mEffective.mGeneration;
     if (next.mTrueColour != mEffective.mTrueColour || next.mBloom != mEffective.mBloom ||
         next.mPerPixelLighting != mEffective.mPerPixelLighting || next.mTextureFilter != mEffective.mTextureFilter ||
-        next.mMsaa != mEffective.mMsaa || next.mSoftShadows != mEffective.mSoftShadows)
+        next.mMsaa != mEffective.mMsaa || next.mSoftShadows != mEffective.mSoftShadows || next.m3DModels != mEffective.m3DModels || next.mModelDetail != mEffective.mModelDetail)
     {
         next.mGeneration++;
     }

@@ -25,10 +25,12 @@
 
 void port_RegisterRenderer();
 
+static bool gViewerMode = false;
+
 // The options read here, not the game's or the netcode's: how many arguments arg takes with it, -1 for none of these
 static int StartArg(const char* arg)
 {
-    return !strcmp(arg, "--data") ? 1 : !strcmp(arg, "--setup") || !strcmp(arg, "--help") || !strcmp(arg, "-h") ? 0 : -1;
+    return !strcmp(arg, "--data") ? 1 : !strcmp(arg, "--setup") || !strcmp(arg, "--help") || !strcmp(arg, "-h") || !strcmp(arg, "--viewer") ? 0 : -1;
 }
 
 void port_RegistryReadOnly(); // compat/src/registry.cpp
@@ -53,6 +55,7 @@ static void EnterGameFolder(int argc, char** argv)
         prepare |= !strcmp(argv[i], "--prepare");
         game = !strncmp(argv[i], "--game=", 7) ? argv[i] + 7 : game;
         gPortServer |= !strcmp(argv[i], "--server");
+        gViewerMode |= !strcmp(argv[i], "--viewer");
         if (!strcmp(argv[i], "--data"))
         {
             if (i + 1 >= argc)
@@ -253,6 +256,10 @@ int main(int argc, char** argv)
     {
         cmdLine += (cmdLine.empty() ? "" : " ");
         cmdLine += arg;
+    }
+    if (gViewerMode)
+    {
+        cmdLine += " --viewer";
     }
 
 #if defined(__ANDROID__)

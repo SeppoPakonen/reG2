@@ -29,6 +29,8 @@ struct RenderOptions
     s32 mTextureFilter = 0;         // 0 bilinear, 1 trilinear, 2 anisotropic, 3 nearest (pixelated), 4 sharp bilinear
     s32 mMsaa = 0;                  // samples per pixel of the render target, 0 or 1 for none
     bool mSoftShadows = false;      // sprite shadows with soft edges, overlaps darkened once
+    bool m3DModels = true;          // 3D model rendering (heightfield model viewer) vs old billboard quads (enhanced default)
+    u32 mModelDetail = 5;         // tessellation grid size: 3..7 => 18..98 polys; default 5
     u32 mGeneration = 0;            // bumped on every change
     bool Mipmaps() const { return mTextureFilter == 1 || mTextureFilter == 2; }
 };
@@ -56,6 +58,9 @@ enum RenderStateBits
     // alpha, into a shadow mask that FinishFrame applies; what is drawn later over it lightens the mask.
     RS_SHADOW = 1 << 6,
     RS_TEXELS = 1 << 7, // magnified as blocks of texels, without the menus' smooth edges
+    // PBR billboard displacement: displace vertices by the texture's heightmap; use its
+    // normal map for per-pixel lighting. RS_SHADOW pairs with it to cast depth shadows.
+    RS_HEIGHTMAP = 1 << 8,
 };
 
 // Mip levels to build for a texture: none, or averaged with or without regard to transparent texels.
@@ -85,6 +90,7 @@ class IRenderer
     // Texture contents are given as RGBA8, top row first. The backend may defer GL work.
     virtual RTexture* CreateTexture() = 0;
     virtual void UploadTexture(RTexture* pTex, s32 width, s32 height, const u32* pRgba, RMipmaps mipmaps) = 0;
+    virtual void UploadPBR(RTexture* pTex, s32 width, s32 height, const u8* pHeight, const u32* pNormal) = 0;
     virtual void FreeTexture(RTexture* pTex) = 0;
 
     virtual void BeginScene() = 0;

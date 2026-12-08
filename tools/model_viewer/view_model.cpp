@@ -1,0 +1,535 @@
+// view_model.cpp — GTA2 PBR model viewer implementation.
+// Uses SDL3 + OpenGL 3.3 core. Reuses port/renderer patterns where possible.
+// Self-contained for cross-platform build.
+#include "view_model.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <algorithm>
+#include <cmath>
+
+// --- Math helpers (defined once) ---
+
+Mat4 Perspective(float fovY, float aspect, float nearZ, float farZ)
+{
+    Mat4 r{}; float f = 1.0f / std::tanf(fovY * 0.5f);
+    r.m[0]  = f / aspect; r.m[5]  = f; r.m[10] = (farZ + nearZ) / (nearZ - farZ); r.m[11] = -1.0f;
+    r.m[14] = (2.0f * farZ * nearZ) / (nearZ - farZ);
+    return r;
+}
+
+Mat4 LookAt(const Vec3& eye, const Vec3& center, const Vec3& up)
+{
+    Mat4 r{};
+    Vec3 f = {center.x - eye.x, center.y - eye.y, center.z - eye.z};
+    float fl = std::sqrtf(f.x*f.x + f.y*f.y + f.z*f.z); if (fl > 1e-6f) { f.x/=fl; f.y/=fl; f.z/=fl; }
+    Vec3 s = {f.y*up.z - f.z*up.y, f.z*up.x - f.x*up.z, f.x*up.y - f.y*up.x};
+    float sl = std::sqrtf(s.x*s.x + s.y*s.y + s.z*s.z); if (sl > 1e-6f) { s.x/=sl; s.y/=sl; s.z/=sl; }
+    Vec3 u = {s.y*f.z - s.z*f.y, s.z*f.x - s.x*f.z, s.x*f.y - s.y*f.x};
+    r.m[0]=s.x; r.m[4]=s.y; r.m[8]=s.z; r.m[12]=-(s.x*eye.x + s.y*eye.y + s.z*eye.z);
+    r.m[1]=u.x; r.m[5]=u.y; r.m[9]=u.z; r.m[13]=-(u.x*eye.x + u.y*eye.y + u.z*eye.z);
+    r.m[2]=-f.x; r.m[6]=-f.y; r.m[10]=-f.z; r.m[14]=-(f.x*eye.x + f.y*eye.y + f.z*eye.z);
+    r.m[3]=0; r.m[7]=0; r.m[11]=0; r.m[15]=1;
+    return r;
+}
+
+Mat4 Mul(const Mat4& a, const Mat4& b)
+{
+    Mat4 r{};
+    for (int c=0;c<4;c++) for (int r0=0;r0<4;r0++) {
+        r.m[c*4+r0] = a.m[r0]*b.m[c*4+0] + a.m[r0+4]*b.m[c*4+1] + a.m[r0+8]*b.m[c*4+2] + a.m[r0+12]*b.m[c*4+3];
+    }
+    return r;
+}
+
+Vec3 Mul(const Mat4& m, const Vec3& v)
+{
+    float x = m.m[0]*v.x + m.m[4]*v.y + m.m[8]*v.z + m.m[12];
+    float y = m.m[1]*v.x + m.m[5]*v.y + m.m[9]*v.z + m.m[13];
+    float z = m.m[2]*v.x + m.m[6]*v.y + m.m[10]*v.z + m.m[14];
+    float w = m.m[3]*v.x + m.m[7]*v.y + m.m[11]*v.z + m.m[15];
+    if (w != 0) { x/=w; y/=w; z/=w; }
+    return {x,y,z};
+}
+
+// --- PNG loading via PortPng (decode to RGBA u32 array) ---
+#include "../../port/src/png.hpp"
+
+static std::vector<unsigned char> ReadFile(const char* path)
+{
+    std::vector<unsigned char> data;
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return data;
+    std::fseek(f, 0, SEEK_END);
+    long sz = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    data.resize(sz);
+    std::fread(data.data(), 1, sz, f);
+    std::fclose(f);
+    return data;
+}
+
+GLuint UploadPNGFromFile(const char* path, GLenum internalFormat, GLenum format, GLenum type)
+{
+    std::vector<unsigned char> file = ReadFile(path);
+    if (file.empty()) { std::fprintf(stderr, "Failed to read %s\n", path); return 0; }
+    std::vector<unsigned int> rgba;
+    int w=0, h=0;
+    if (!PortPng::Decode(file.data(), file.size(), &rgba, &w, &h) || w<=0 || h<=0) {
+        std::fprintf(stderr, "Failed to decode %s\n", path);
+        return 0;
+    }
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    if (format == GL_RGBA) {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    } else if (format == GL_RG) {
+        std::vector<unsigned char> rg(w*h*2, 0);
+        for (int i=0;i<w*h;i++) {
+            rg[i*2]   = (unsigned char)((rgba[i] >> 0) & 0xFF);  // r
+            rg[i*2+1] = (unsigned char)((rgba[i] >> 8) & 0xFF);  // g
+        }
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, w, h, 0, GL_RG, GL_UNSIGNED_BYTE, rg.data());
+    } else { // GL_RED
+        std::vector<unsigned char> r(w*h, 0);
+        for (int i=0;i<w*h;i++) r[i] = (unsigned char)((rgba[i] >> 0) & 0xFF);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, r.data());
+    }
+    return tex;
+}
+
+// --- Shader compilation ---
+
+GLuint CompileShader(GLenum type, const char* src)
+{
+    GLuint s = glCreateShader(type);
+    glShaderSource(s, 1, &src, nullptr);
+    glCompileShader(s);
+    GLint ok = 0;
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[1024]; glGetShaderInfoLog(s, sizeof(log), nullptr, log);
+        std::fprintf(stderr, "Shader compile failed: %s\n", log);
+        glDeleteShader(s); return 0;
+    }
+    return s;
+}
+
+GLuint LinkProgram(GLuint vs, GLuint fs)
+{
+    GLuint p = glCreateProgram();
+    glAttachShader(p, vs);
+    glAttachShader(p, fs);
+    glLinkProgram(p);
+    GLint ok = 0;
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[1024]; glGetProgramInfoLog(p, sizeof(log), nullptr, log);
+        std::fprintf(stderr, "Link failed: %s\n", log);
+        glDeleteProgram(p); return 0;
+    }
+    return p;
+}
+
+// --- Vertex / index data for a full-screen quad (NDC) ---
+static const float gQuadVerts[] = {
+    -1.0f, -1.0f, 0.0f,   0.0f, 1.0f,
+     1.0f, -1.0f, 0.0f,   1.0f, 1.0f,
+     1.0f,  1.0f, 0.0f,   1.0f, 0.0f,
+    -1.0f,  1.0f, 0.0f,   0.0f, 0.0f,
+};
+static const unsigned short gQuadIdx[] = {0,1,2, 0,2,3};
+
+// --- Model loading ---
+
+ModelAsset LoadModelAssets(const char* dir)
+{
+    ModelAsset m{};
+    m.name = std::filesystem::path(dir).filename().string();
+    char path[512];
+
+    // albedo: look for base sprite
+    std::snprintf(path, sizeof(path), "%s/%s_albedo.png", dir, m.name.c_str());
+    if (!std::filesystem::exists(path)) {
+        for (auto& p : std::filesystem::directory_iterator(dir)) {
+            std::string fn = p.path().filename().string();
+            if (fn.ends_with(".png") && !fn.ends_with("_heightmap.png") &&
+                !fn.ends_with("_normalmap.png") && !fn.ends_with("_roughness.png") &&
+                !fn.ends_with("_metalness.png")) {
+                m.albedo = UploadPNGFromFile(p.path().c_str(), GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+                break;
+            }
+        }
+    } else {
+        m.albedo = UploadPNGFromFile(path, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+    }
+
+    std::snprintf(path, sizeof(path), "%s/%s_heightmap.png", dir, m.name.c_str());
+    if (std::filesystem::exists(path)) m.heightmap = UploadPNGFromFile(path, GL_R8, GL_RED, GL_UNSIGNED_BYTE);
+
+    std::snprintf(path, sizeof(path), "%s/%s_normalmap.png", dir, m.name.c_str());
+    if (std::filesystem::exists(path)) m.normalmap = UploadPNGFromFile(path, GL_RG8, GL_RG, GL_UNSIGNED_BYTE);
+
+    std::snprintf(path, sizeof(path), "%s/%s_roughness.png", dir, m.name.c_str());
+    if (std::filesystem::exists(path)) m.roughness = UploadPNGFromFile(path, GL_R8, GL_RED, GL_UNSIGNED_BYTE);
+
+    std::snprintf(path, sizeof(path), "%s/%s_metalness.png", dir, m.name.c_str());
+    if (std::filesystem::exists(path)) m.metalness = UploadPNGFromFile(path, GL_R8, GL_RED, GL_UNSIGNED_BYTE);
+
+    std::snprintf(path, sizeof(path), "%s/%s_material.json", dir, m.name.c_str());
+    if (std::filesystem::exists(path)) {
+        auto data = ReadFile(path);
+        if (!data.empty()) {
+            const char* str = (const char*)data.data();
+            const char* r = std::strstr(str, "roughness");
+            if (r) { r = std::strchr(r, ':'); if (r) m.roughnessVal = std::strtof(r+1, nullptr); }
+            const char* me = std::strstr(str, "metalness");
+            if (me) { me = std::strchr(me, ':'); if (me) m.metalnessVal = std::strtof(me+1, nullptr); }
+        }
+    }
+    return m;
+}
+
+bool LoadRMSHModel(ViewerState& vs, const char* path)
+{
+    std::vector<unsigned char> file = ReadFile(path);
+    if (file.empty()) return false;
+    if (file.size() < 26) return false;
+    if (std::memcmp(file.data(), "RMSH", 4) != 0) return false;
+
+    u32 vcount = 0, icount = 0;
+    std::memcpy(&vcount, file.data() + 8, 4);
+    std::memcpy(&icount, file.data() + 12, 4);
+    u8 hasNormals = file[16];
+    u8 hasTexcoords = file[17];
+
+    if (vcount == 0 || icount == 0) return false;
+
+    size_t posBytes = vcount * 3 * sizeof(float);
+    size_t normBytes = hasNormals ? vcount * 3 * sizeof(float) : 0;
+    size_t uvBytes = hasTexcoords ? vcount * 2 * sizeof(float) : 0;
+    size_t idxBytes = icount * sizeof(u32);
+    if (26 + posBytes + normBytes + uvBytes + idxBytes > file.size()) return false;
+
+    // Extract interleaved vertex data: x, y, z, [u, v]
+    std::vector<float> verts;
+    verts.reserve(vcount * (3 + (hasTexcoords ? 2 : 0)));
+    const unsigned char* p = file.data() + 26;
+    for (u32 i = 0; i < vcount; ++i) {
+        float x, y, z;
+        std::memcpy(&x, p, 4); std::memcpy(&y, p + 4, 4); std::memcpy(&z, p + 8, 4); p += 12;
+        verts.push_back(x); verts.push_back(y); verts.push_back(z);
+        if (hasTexcoords) {
+            float u, v;
+            std::memcpy(&u, p, 4); std::memcpy(&v, p + 4, 4); p += 8;
+            verts.push_back(u); verts.push_back(v);
+        }
+    }
+    std::vector<unsigned short> idx;
+    idx.reserve(icount);
+    for (u32 i = 0; i < icount; ++i) {
+        u32 v;
+        std::memcpy(&v, p + i * 4, 4);
+        idx.push_back((unsigned short)v);
+    }
+
+    // Setup VAO/VBO/EBO
+    GLuint mVao = 0, mVbo = 0, mEbo = 0;
+    glGenVertexArrays(1, &mVao);
+    glGenBuffers(1, &mVbo);
+    glGenBuffers(1, &mEbo);
+
+    glBindVertexArray(mVao);
+    glBindBuffer(GL_ARRAY_BUFFER, mVbo);
+    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mEbo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(unsigned short), idx.data(), GL_STATIC_DRAW);
+
+    int stride = (int)(verts.size() / vcount) * sizeof(float); // bytes per vertex
+    // attribute 0: position (3 floats)
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
+    // attribute 1: texcoord (2 floats) if present
+    if (hasTexcoords) {
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)(sizeof(float)*3));
+    }
+    glBindVertexArray(0);
+
+    vs.mesh.vao = mVao;
+    vs.mesh.vbo = mVbo;
+    vs.mesh.ebo = mEbo;
+    vs.mesh.indexCount = icount;
+    vs.mesh.loaded = true;
+    vs.meshPath = path;
+    return true;
+}
+
+
+bool LoadModels(ViewerState& vs, const char* assetDir)
+{
+    if (!std::filesystem::exists(assetDir)) {
+        std::fprintf(stderr, "Asset dir %s not found\n", assetDir);
+        return false;
+    }
+    for (auto& entry : std::filesystem::directory_iterator(assetDir)) {
+        if (!entry.is_directory()) continue;
+        ModelAsset m = LoadModelAssets(entry.path().c_str());
+        if (m.albedo || m.heightmap) {
+            vs.models.push_back(std::move(m));
+        }
+    }
+    std::sort(vs.models.begin(), vs.models.end(),
+              [](const ModelAsset& a, const ModelAsset& b){ return a.name < b.name; });
+    std::printf("Loaded %zu models\n", vs.models.size());
+    for (size_t i=0;i<vs.models.size();i++) std::printf("  %zu: %s\n", i, vs.models[i].name.c_str());
+    return !vs.models.empty();
+}
+
+// --- Shader sources ---
+static const char* kVS = R"(
+#version 330 core
+layout(location=0) in vec2 aPos;  // NDC quad
+layout(location=1) in vec2 aUV;
+out vec2 vUV;
+uniform mat4 uMVP;
+void main() {
+    gl_Position = uMVP * vec4(aPos, 0.0, 1.0);
+    vUV = aUV;
+}
+)";
+
+static const char* kFS = R"(
+#version 330 core
+uniform sampler2D uAlbedo;
+uniform sampler2D uHeightmap;
+uniform sampler2D uNormalmap;
+uniform sampler2D uRoughness;
+uniform sampler2D uMetalness;
+uniform vec3 uLightPos;
+uniform vec3 uLightCol;
+uniform float uLightIntensity;
+uniform int uMode3D;
+uniform float uHeightScale;
+in vec2 vUV;
+out vec4 oColor;
+void main() {
+    vec4 albedo = texture(uAlbedo, vUV);
+    if (albedo.a < 0.05) discard;  // alpha test
+    float height = texture(uHeightmap, vUV).r;
+    vec3 normal = vec3(0,1,0);
+    if (uMode3D == 1) {
+        vec2 nm = texture(uNormalmap, vUV).rg * 2.0 - 1.0;
+        normal = normalize(vec3(nm.x, nm.y, sqrt(max(0.0, 1.0 - dot(nm.xy, nm.xy)))));
+        albedo.a *= smoothstep(0.0, 0.05, height);
+    }
+    float rough = texture(uRoughness, vUV).r;
+    float metal = texture(uMetalness, vUV).r;
+    vec3 L = normalize(uLightPos);
+    vec3 V = vec3(0,0,1);
+    vec3 H = normalize(L + V);
+    float NdotL = max(dot(normal, L), 0.0);
+    float NdotH = max(dot(normal, H), 0.0);
+    float NdotV = max(dot(normal, V), 0.0);
+    float a2 = rough * rough;
+    float denom = NdotV * NdotV * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159 * denom * denom);
+    float F = mix(pow(1.0 - NdotH, 5.0), 1.0, metal);
+    float G = 2.0 * NdotL * NdotV / (NdotV + sqrt(NdotV * NdotV * (1.0 - rough) + rough));
+    vec3 spec = D * F * G / (4.0 * NdotV + 1e-5);
+    vec3 kd = (1.0 - F) * (1.0 - metal);
+    vec3 diffuse = kd * albedo.rgb / 3.14159;
+    vec3 light = uLightCol * uLightIntensity * (diffuse + spec) * NdotL;
+    vec3 ambient = albedo.rgb * 0.2;
+    oColor = vec4(ambient + light, albedo.a);
+}
+)";
+
+// --- Viewer init / shutdown ---
+
+bool InitViewer(ViewerState& vs, const char* assetDir)
+{
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+        return false;
+    }
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+    vs.window = SDL_CreateWindow("reG2 PBR Model Viewer", vs.viewW, vs.viewH,
+                                 SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    if (!vs.window) {
+        std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+        return false;
+    }
+    vs.glContext = SDL_GL_CreateContext(vs.window);
+    if (!vs.glContext) {
+        std::fprintf(stderr, "SDL_GL_CreateContext failed: %s\n", SDL_GetError());
+        return false;
+    }
+    SDL_GL_MakeCurrent(vs.window, vs.glContext);
+    SDL_GL_SetSwapInterval(1);
+
+    if (!LoadModels(vs, assetDir)) {
+        std::fprintf(stderr, "No models found in %s\n", assetDir);
+        return false;
+    }
+    vs.selectedModel = 0;
+
+    GLuint vsId = CompileShader(GL_VERTEX_SHADER, kVS);
+    GLuint fsId = CompileShader(GL_FRAGMENT_SHADER, kFS);
+    vs.shader = LinkProgram(vsId, fsId);
+    glDeleteShader(vsId);
+    glDeleteShader(fsId);
+    if (!vs.shader) return false;
+
+    vs.uMVP = glGetUniformLocation(vs.shader, "uMVP");
+    vs.uAlbedo = glGetUniformLocation(vs.shader, "uAlbedo");
+    vs.uHeightmap = glGetUniformLocation(vs.shader, "uHeightmap");
+    vs.uNormalmap = glGetUniformLocation(vs.shader, "uNormalmap");
+    vs.uRoughness = glGetUniformLocation(vs.shader, "uRoughness");
+    vs.uMetalness = glGetUniformLocation(vs.shader, "uMetalness");
+    vs.uLightPos = glGetUniformLocation(vs.shader, "uLightPos");
+    vs.uLightCol = glGetUniformLocation(vs.shader, "uLightCol");
+    vs.uLightIntensity = glGetUniformLocation(vs.shader, "uLightIntensity");
+    vs.uMode3D = glGetUniformLocation(vs.shader, "uMode3D");
+    vs.uHeightScale = glGetUniformLocation(vs.shader, "uHeightScale");
+
+    glGenVertexArrays(1, &vs.vao);
+    glGenBuffers(1, &vs.vbo);
+    glGenBuffers(1, &vs.ebo);
+    glBindVertexArray(vs.vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vs.vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(gQuadVerts), gQuadVerts, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vs.ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(gQuadIdx), gQuadIdx, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)0);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)(2*sizeof(float)));
+    glBindVertexArray(0);
+
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glClearColor(0.15f, 0.15f, 0.18f, 1.0f);
+
+    vs.lastTime = SDL_GetTicksNS() / 1e9;
+    return true;
+}
+
+void ShutdownViewer(ViewerState& vs)
+{
+    for (auto& m : vs.models) {
+        if (m.albedo) glDeleteTextures(1, &m.albedo);
+        if (m.heightmap) glDeleteTextures(1, &m.heightmap);
+        if (m.normalmap) glDeleteTextures(1, &m.normalmap);
+        if (m.roughness) glDeleteTextures(1, &m.roughness);
+        if (m.metalness) glDeleteTextures(1, &m.metalness);
+    }
+    if (vs.shader) glDeleteProgram(vs.shader);
+    if (vs.vao) glDeleteVertexArrays(1, &vs.vao);
+    if (vs.vbo) glDeleteBuffers(1, &vs.vbo);
+    if (vs.ebo) glDeleteBuffers(1, &vs.ebo);
+    if (vs.glContext) SDL_GL_DestroyContext(vs.glContext);
+    if (vs.window) SDL_DestroyWindow(vs.window);
+    SDL_Quit();
+}
+
+// --- Frame render ---
+
+void RenderFrame(ViewerState& vs)
+{
+    double now = SDL_GetTicksNS() / 1e9;
+    float dt = float(now - vs.lastTime);
+    vs.lastTime = now;
+    vs.elapsed += dt;
+
+    vs.camera.yaw += dt * 0.15f;
+    vs.light.yaw += dt * 0.35f;
+
+    glViewport(0, 0, vs.viewW, vs.viewH);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    Vec3 eye = vs.camera.eye();
+    Mat4 view = LookAt(eye, vs.camera.target, {0,1,0});
+    Mat4 proj = Perspective(0.785f, float(vs.viewW)/vs.viewH, 0.1f, 100.0f);
+    Mat4 mvp = Mul(proj, view);
+
+    glUseProgram(vs.shader);
+    glUniformMatrix4fv(vs.uMVP, 1, GL_FALSE, mvp.m);
+
+    const ModelAsset& m = vs.models[vs.selectedModel];
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, m.albedo);   glUniform1i(vs.uAlbedo, 0);
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, m.heightmap); glUniform1i(vs.uHeightmap, 1);
+    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, m.normalmap); glUniform1i(vs.uNormalmap, 2);
+    glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, m.roughness); glUniform1i(vs.uRoughness, 3);
+    glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, m.metalness); glUniform1i(vs.uMetalness, 4);
+
+    Vec3 lightPos = vs.light.position();
+    glUniform3fv(vs.uLightPos, 1, &lightPos.x);
+    glUniform3fv(vs.uLightCol, 1, &vs.light.color.x);
+    glUniform1f(vs.uLightIntensity, vs.light.intensity);
+    glUniform1i(vs.uMode3D, vs.billboardMode ? 0 : 1);
+    glUniform1f(vs.uHeightScale, 0.15f);
+
+    glBindVertexArray(vs.vao);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, nullptr);
+    glBindVertexArray(0);
+
+    static int frames = 0; static double t = 0;
+    frames++; t += dt;
+    if (t >= 1.0) {
+        char title[128];
+        std::snprintf(title, sizeof(title), "reG2 Viewer: %s  [%s]  %.1f FPS",
+                      m.name.c_str(), vs.billboardMode ? "Billboard" : "Heightfield", frames / t);
+        SDL_SetWindowTitle(vs.window, title);
+        frames = 0; t = 0;
+    }
+}
+
+// --- Event handling ---
+
+void HandleEvent(ViewerState& vs, const SDL_Event& e)
+{
+    switch (e.type) {
+    case SDL_EVENT_QUIT:
+        vs.running = false; break;
+    case SDL_EVENT_WINDOW_RESIZED:
+        vs.viewW = e.window.data1; vs.viewH = e.window.data2; break;
+    case SDL_EVENT_KEY_DOWN:
+        switch (e.key.key) {
+        case SDLK_ESCAPE: vs.running = false; break;
+        case SDLK_RIGHT:
+            if (!vs.models.empty()) vs.selectedModel = (vs.selectedModel + 1) % vs.models.size(); break;
+        case SDLK_LEFT:
+            if (!vs.models.empty()) vs.selectedModel = (vs.selectedModel + vs.models.size() - 1) % vs.models.size(); break;
+        case SDLK_PAGEUP:
+            if (!vs.models.empty()) vs.selectedModel = (vs.selectedModel + 10) % vs.models.size(); break;
+        case SDLK_PAGEDOWN:
+            if (!vs.models.empty()) vs.selectedModel = (vs.selectedModel + vs.models.size() - 10) % vs.models.size(); break;
+        case SDLK_B:
+            vs.billboardMode = !vs.billboardMode; break;
+        case SDLK_R:
+            for (auto& m : vs.models) {
+                if (m.albedo) glDeleteTextures(1, &m.albedo);
+                if (m.heightmap) glDeleteTextures(1, &m.heightmap);
+                if (m.normalmap) glDeleteTextures(1, &m.normalmap);
+                if (m.roughness) glDeleteTextures(1, &m.roughness);
+                if (m.metalness) glDeleteTextures(1, &m.metalness);
+            }
+            vs.models.clear();
+            LoadModels(vs, "assets/pbr/cars");
+            if (!vs.models.empty() && vs.selectedModel >= vs.models.size()) vs.selectedModel = 0;
+            break;
+        }
+        break;
+    }
+}
