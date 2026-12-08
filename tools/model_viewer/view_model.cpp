@@ -358,8 +358,8 @@ void main() {
     float D = a2 / (3.14159 * denom * denom);
     float F = mix(pow(1.0 - NdotH, 5.0), 1.0, metal);
     float G = 2.0 * NdotL * NdotV / (NdotV + sqrt(NdotV * NdotV * (1.0 - rough) + rough));
-    vec3 spec = D * F * G / (4.0 * NdotV + 1e-5);
-    vec3 kd = (1.0 - F) * (1.0 - metal);
+    vec3 spec = vec3(D * F * G / (4.0 * NdotV + 1e-5));
+    vec3 kd = vec3((1.0 - F) * (1.0 - metal));
     vec3 diffuse = kd * albedo.rgb / 3.14159;
     vec3 light = uLightCol * uLightIntensity * (diffuse + spec) * NdotL;
     vec3 ambient = albedo.rgb * 0.2;
@@ -396,7 +396,8 @@ out vec4 oColor;
 void main() {
     vec4 albedo = texture(uAlbedo, vUV);
     if (albedo.a < 0.05) discard;
-    vec3 normal = normalize(texture(uNormalmap, vUV).rg * 2.0 - 1.0);
+    vec2 nm = texture(uNormalmap, vUV).rg * 2.0 - 1.0;
+    vec3 normal = normalize(vec3(nm.x, nm.y, sqrt(max(0.0, 1.0 - dot(nm, nm)))));
     float rough = texture(uRoughness, vUV).r;
     float metal = texture(uMetalness, vUV).r;
     vec3 L = normalize(uLightPos);
@@ -410,8 +411,8 @@ void main() {
     float D = a2 / (3.14159 * denom * denom);
     float F = mix(pow(1.0 - NdotH, 5.0), 1.0, metal);
     float G = 2.0 * NdotL * NdotV / (NdotV + sqrt(NdotV * NdotV * (1.0 - rough) + rough));
-    vec3 spec = D * F * G / (4.0 * NdotV + 1e-5);
-    vec3 kd = (1.0 - F) * (1.0 - metal);
+    vec3 spec = vec3(D * F * G / (4.0 * NdotV + 1e-5));
+    vec3 kd = vec3((1.0 - F) * (1.0 - metal));
     vec3 diffuse = kd * albedo.rgb / 3.14159;
     vec3 light = uLightCol * uLightIntensity * (diffuse + spec) * NdotL;
     vec3 ambient = albedo.rgb * 0.2;
@@ -423,7 +424,7 @@ void main() {
 
 bool InitViewer(ViewerState& vs, const char* assetDir, const char* cacheDir)
 {
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return false;
     }

@@ -295,4 +295,23 @@ else()
             target_link_options(gta2 PRIVATE ${arch_flags} -Wl,--no-dependent-libraries -Wl,--error-limit=0)
         endif()
     endif()
+
+    # PBR model viewer (tools/model_viewer): shows the generated RMSH/glTF car models
+    # (tools/gen_3d_models.py) with SDL3 + desktop OpenGL. Built next to reg2:
+    #   cmake --build <build-dir> --target reg2-viewer
+    # Desktop only: Android has no desktop GL context and the web build takes another path.
+    if(NOT ANDROID AND NOT EMSCRIPTEN)
+        option(GTA2_BUILD_VIEWER "Build the PBR model viewer (reg2-viewer)" ON)
+        if(GTA2_BUILD_VIEWER)
+            add_executable(reg2-viewer
+                ${ROOT}/tools/model_viewer/view_main.cpp
+                ${ROOT}/tools/model_viewer/view_model.cpp
+                ${CMAKE_CURRENT_LIST_DIR}/src/png.cpp)
+            target_compile_definitions(reg2-viewer PRIVATE GTA2_PORT_SDL)
+            target_include_directories(reg2-viewer PRIVATE
+                ${ROOT}/tools/model_viewer ${ROOT}/Source ${CMAKE_CURRENT_LIST_DIR}/renderer/khronos)
+            find_package(OpenGL REQUIRED)
+            target_link_libraries(reg2-viewer PRIVATE SDL3::SDL3 OpenGL::GL)
+        endif()
+    endif()
 endif()
