@@ -1940,7 +1940,19 @@ void GLRenderer::Flush()
             const RVertex& v1 = mBatch[1]; // top-right  
             const RVertex& v2 = mBatch[2]; // bottom-right
             const RVertex& v3 = mBatch[3]; // bottom-left
-            // Transform mesh vertices to screen space
+            // Transform mesh vertices to screen space. RMSH positions are Y-up:
+            // (spriteX, height, spriteY), with UVs spanning the sprite content
+            // bbox rather than 0..1, so placement normalizes by position bounds
+            // and the relief displacement reads component 1.
+            f32 minMX = 0, maxMX = 0, minMZ = 0, maxMZ = 0;
+            for (u32 vi = 0; vi < mesh->vertexCount; ++vi)
+            {
+                f32 vx = mesh->positions[vi * 3 + 0];
+                f32 vz = mesh->positions[vi * 3 + 2];
+                if (vi == 0) { minMX = maxMX = vx; minMZ = maxMZ = vz; }
+                minMX = minMX < vx ? minMX : vx; maxMX = maxMX > vx ? maxMX : vx;
+                minMZ = minMZ < vz ? minMZ : vz; maxMZ = maxMZ > vz ? maxMZ : vz;
+            }
             std::vector<RVertex> meshVerts;
             meshVerts.reserve(mesh->indexCount);
             for (u32 i = 0; i < mesh->indexCount; ++i)
@@ -1951,20 +1963,22 @@ void GLRenderer::Flush()
                     continue;
                 }
                 f32 mx = mesh->positions[idx * 3 + 0];
-                f32 my = mesh->positions[idx * 3 + 1];
+                f32 mh = mesh->positions[idx * 3 + 1];
                 f32 mz = mesh->positions[idx * 3 + 2];
                 f32 mu = mesh->texcoords[idx * 2 + 0];
                 f32 mv = mesh->texcoords[idx * 2 + 1];
-                // Bilinear interpolate quad position by UV
+                f32 un = (maxMX > minMX) ? (mx - minMX) / (maxMX - minMX) : mu;
+                f32 vn = (maxMZ > minMZ) ? (mz - minMZ) / (maxMZ - minMZ) : mv;
+                // Bilinear interpolate quad position by normalized plane coords
                 // Top edge: v0->v1, Bottom edge: v3->v2
-                f32 topX = v0.x + (v1.x - v0.x) * mu;
-                f32 topY = v0.y + (v1.y - v0.y) * mu;
-                f32 botX = v3.x + (v2.x - v3.x) * mu;
-                f32 botY = v3.y + (v2.y - v3.y) * mu;
-                f32 screenX = topX + (botX - topX) * mv;
-                f32 screenY = topY + (botY - topY) * mv;
-                // Displace Y by height (mesh Z, scaled). Screen Y is down, so subtract.
-                screenY -= mz;
+                f32 topX = v0.x + (v1.x - v0.x) * un;
+                f32 topY = v0.y + (v1.y - v0.y) * un;
+                f32 botX = v3.x + (v2.x - v3.x) * un;
+                f32 botY = v3.y + (v2.y - v3.y) * un;
+                f32 screenX = topX + (botX - topX) * vn;
+                f32 screenY = topY + (botY - topY) * vn;
+                // Displace Y by height (mesh Y, scaled). Screen Y is down, so subtract.
+                screenY -= mh;
                 // Interpolate other attributes similarly (simplified: use average)
                 RVertex out = v0; // copy base attributes
                 out.x = screenX;
@@ -1972,18 +1986,18 @@ void GLRenderer::Flush()
                 out.u = mu;
                 out.v = mv;
                 // Interpolate rhw, wx, wy, wz
-                f32 rhwTop = v0.rhw + (v1.rhw - v0.rhw) * mu;
-                f32 rhwBot = v3.rhw + (v2.rhw - v3.rhw) * mu;
-                out.rhw = rhwTop + (rhwBot - rhwTop) * mv;
-                f32 wxTop = v0.wx + (v1.wx - v0.wx) * mu;
-                f32 wxBot = v3.wx + (v2.wx - v3.wx) * mu;
-                out.wx = wxTop + (wxBot - wxTop) * mv;
-                f32 wyTop = v0.wy + (v1.wy - v0.wy) * mu;
-                f32 wyBot = v3.wy + (v2.wy - v3.wy) * mu;
-                out.wy = wyTop + (wyBot - wyTop) * mv;
-                f32 wzTop = v0.wz + (v1.wz - v0.wz) * mu;
-                f32 wzBot = v3.wz + (v2.wz - v3.wz) * mu;
-                out.wz = wzTop + (wzBot - wzTop) * mv;
+                f32 rhwTop = v0.rhw + (v1.rhw - v0.rhw) * un;
+                f32 rhwBot = v3.rhw + (v2.rhw - v3.rhw) * un;
+                out.rhw = rhwTop + (rhwBot - rhwTop) * vn;
+                f32 wxTop = v0.wx + (v1.wx - v0.wx) * un;
+                f32 wxBot = v3.wx + (v2.wx - v3.wx) * un;
+                out.wx = wxTop + (wxBot - wxTop) * vn;
+                f32 wyTop = v0.wy + (v1.wy - v0.wy) * un;
+                f32 wyBot = v3.wy + (v2.wy - v3.wy) * un;
+                out.wy = wyTop + (wyBot - wyTop) * vn;
+                f32 wzTop = v0.wz + (v1.wz - v0.wz) * un;
+                f32 wzBot = v3.wz + (v2.wz - v3.wz) * un;
+                out.wz = wzTop + (wzBot - wzTop) * vn;
                 meshVerts.push_back(out);
             }
             if (!meshVerts.empty())

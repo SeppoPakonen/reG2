@@ -70,22 +70,47 @@ def sample_grid(grid, x, y):
 
 # ---------------- mesh generation ----------------
 
-def generate_mesh(width, height, grid, height_grid, height_scale):
-    """Build displaced grid mesh over sprite bounds (WxH pixels).
+def content_bbox(alpha_grid, width, height):
+    """Pixel bbox (x0, y0, x1, y1) of opaque sprite content, or full sprite."""
+    if alpha_grid is None:
+        return 0.0, 0.0, float(width - 1), float(height - 1)
+    mask = alpha_grid > 0.1
+    if not mask.any():
+        return 0.0, 0.0, float(width - 1), float(height - 1)
+    rows = np.where(mask.any(axis=1))[0]
+    cols = np.where(mask.any(axis=0))[0]
+    return float(cols[0]), float(rows[0]), float(cols[-1]), float(rows[-1])
 
-    world coordinates:
-        x: sprite X centered in [-0.5, 0.5] scaled by sprite width
-        y: sprite Y centered in [-0.5, 0.5] scaled by sprite height
-        z: heightmap * height_scale (vertical)
 
-    Returns flat lists: positions (xyz), normals (xyz), texcoords (uv), indices (tri).
+def generate_mesh(width, height, grid, height_grid, height_scale, alpha_grid=None):
+    """Build a closed displaced-slab mesh over the sprite's content bbox.
+
+    world coordinates (Y-up, as glTF):
+        x: sprite X centered on the sprite, covering the content bbox
+        y: heightmap * height_scale (up); the flat bottom polygon sits at y=0
+        z: sprite Y centered on the sprite, covering the content bbox
+
+    A top-down sprite thus lies flat on the XZ ground plane: sprite X is
+    the car's length, sprite Y its width (wheels on both sides resting on
+    the ground), and the heightmap relief rises toward the sky (+Y).
+    Emitting (x, spriteY, height) instead rolls the car 90 degrees onto
+    its side in any Y-up viewer.
+
+    The slab is closed: displaced top grid, a flat bottom polygon at y=0
+    (reversed winding, normals -Y), and a perimeter skirt joining top edge
+    to bottom edge with outward normals - a single heightfield sheet reads
+    as hollow/paper-thin from any side angle.
+
+    Returns (positions, normals, texcoords, indices, bbox) flat lists + bbox.
     """
     n = grid
     m = grid
+    bx0, by0, bx1, by1 = content_bbox(alpha_grid, width, height)
 
-    # Precompute world x/y for each grid column / row
-    xs = [(-0.5 + (i / (n - 1))) * width for i in range(n)]
-    ys = [(-0.5 + (j / (m - 1))) * height for j in range(m)]
+    # Grid columns/rows in world units, spanning only the content bbox so
+    # the skirt hugs the car silhouette instead of the transparent margin.
+    xs = [(bx0 - width / 2.0) + (i / (n - 1)) * (bx1 - bx0) for i in range(n)]
+    ys = [(by0 - height / 2.0) + (j / (m - 1)) * (by1 - by0) for j in range(m)]
 
     positions = []
     for j in range(m):
@@ -94,18 +119,20 @@ def generate_mesh(width, height, grid, height_grid, height_scale):
             wy = ys[j]
             px, py = world_to_pixel(wx, wy, width, height)
             h = sample_grid(height_grid, px, py)
-            wz = h * height_scale
-            positions.extend([wx, wy, wz])
+            wh = h * height_scale
+            positions.extend([wx, wh, wy])
 
     normals = compute_normals(height_grid, width, height, positions, xs, ys, n, m, height_scale)
 
     texcoords = []
     for j in range(m):
         for i in range(n):
-            u = i / (n - 1)
-            v = j / (m - 1)
+            u = xs[i] / width + 0.5
+            v = ys[j] / height + 0.5
             texcoords.extend([u, v])
 
+    # Winding [v00,v01,v10] faces +Y after the (x, height, spriteY) swizzle:
+    # (v01-v00)=+Z, (v10-v00)=+X, and ZxX=+Y.
     indices = []
     for j in range(m - 1):
         for i in range(n - 1):
@@ -115,15 +142,62 @@ def generate_mesh(width, height, grid, height_grid, height_scale):
             v11 = (j + 1) * n + (i + 1)
             indices.extend([v00, v01, v10, v10, v01, v11])
 
-    return positions, normals, texcoords, indices
+    # Bottom polygon: flat grid at y=0, reversed winding (faces -Y).
+    bottom_base = len(positions) // 3
+    for j in range(m):
+        for i in range(n):
+            positions.extend([xs[i], 0.0, ys[j]])
+            normals.extend([0.0, -1.0, 0.0])
+            texcoords.extend([xs[i] / width + 0.5, ys[j] / height + 0.5])
+    for j in range(m - 1):
+        for i in range(n - 1):
+            v00 = bottom_base + j * n + i
+            v10 = bottom_base + j * n + (i + 1)
+            v01 = bottom_base + (j + 1) * n + i
+            v11 = bottom_base + (j + 1) * n + (i + 1)
+            indices.extend([v00, v10, v01, v10, v11, v01])
+
+    # Perimeter skirt: top edge down to the bottom polygon, outward normals.
+    loop = ([(i, 0) for i in range(n)]
+            + [(n - 1, j) for j in range(1, m)]
+            + [(i, m - 1) for i in range(n - 2, -1, -1)]
+            + [(0, j) for j in range(m - 2, 0, -1)])
+    cx = 0.5 * (xs[0] + xs[-1])
+    cz = 0.5 * (ys[0] + ys[-1])
+    skirt_top_base = len(positions) // 3
+    for (i, j) in loop:
+        src = (j * n + i) * 3
+        ox, oz = positions[src] - cx, positions[src + 2] - cz
+        ln = math.sqrt(ox * ox + oz * oz) or 1.0
+        ox, oz = ox / ln, oz / ln
+        positions.extend([positions[src], positions[src + 1], positions[src + 2]])
+        normals.extend([ox, 0.0, oz])
+        texcoords.extend([texcoords[(j * n + i) * 2], texcoords[(j * n + i) * 2 + 1]])
+    skirt_bot_base = len(positions) // 3
+    for (i, j) in loop:
+        src = (j * n + i) * 3
+        ox, oz = positions[src] - cx, positions[src + 2] - cz
+        ln = math.sqrt(ox * ox + oz * oz) or 1.0
+        ox, oz = ox / ln, oz / ln
+        positions.extend([positions[src], 0.0, positions[src + 2]])
+        normals.extend([ox, 0.0, oz])
+        texcoords.extend([texcoords[(j * n + i) * 2], texcoords[(j * n + i) * 2 + 1]])
+    for k in range(len(loop)):
+        a = k
+        b = (k + 1) % len(loop)
+        ta, tb = skirt_top_base + a, skirt_top_base + b
+        ba, bb = skirt_bot_base + a, skirt_bot_base + b
+        indices.extend([ta, tb, ba, tb, bb, ba])
+
+    return positions, normals, texcoords, indices, (bx0, by0, bx1, by1)
 
 
 def compute_normals(height_grid, width, height, positions, xs, ys, n, m, height_scale):
     """Compute per-vertex normals from displaced height field using central differences."""
     normals = []
     hg = height_grid
-    dx_world = width / max(1, n - 1)
-    dy_world = height / max(1, m - 1)
+    dx_world = (xs[-1] - xs[0]) / max(1, n - 1)
+    dy_world = (ys[-1] - ys[0]) / max(1, m - 1)
     for j in range(m):
         for i in range(n):
             # Height at center and neighbors
@@ -154,15 +228,15 @@ def compute_normals(height_grid, width, height, positions, xs, ys, n, m, height_
             dzdx = ((h_r - h_l) / (2.0 * dx_world)) * height_scale
             dzdy = ((h_d - h_u) / (2.0 * dy_world)) * height_scale
 
-            # Normal = normalize(-dzdx, -dzdy, 1)
-            nz = 1.0
+            # Normal = normalize(-dzdx, 1, -dzdy): height is +Y (up), sprite Y is +Z
+            nz = -dzdy
             nx = -dzdx
-            ny = -dzdy
+            ny = 1.0
             length = math.sqrt(nx * nx + ny * ny + nz * nz)
             if length > 1e-5:
                 normals.extend([nx / length, ny / length, nz / length])
             else:
-                normals.extend([0.0, 0.0, 1.0])
+                normals.extend([0.0, 1.0, 0.0])
     return normals
 
 
@@ -194,17 +268,20 @@ def process_model(model_dir, out_dir, grid, height_scale):
         print(f"[cache] {model_name} -> {glb_path} (already generated)")
         return {"model": model_name, "cached": True}
 
-    # Load dimensions from albedo if available
+    # Load dimensions + alpha (content bbox) from albedo if available
+    alpha_grid = None
     if os.path.exists(albedo_path):
         albedo = Image.open(albedo_path).convert('RGBA')
         w, h = albedo.size
+        alpha_grid = np.array(albedo, dtype=np.float32)[:, :, 3] / 255.0
     else:
         hm = Image.open(heightmap_path).convert('L')
         w, h = hm.size
 
     height_grid = load_grayscale(heightmap_path)
 
-    positions, normals, texcoords, indices = generate_mesh(w, h, grid, height_grid, height_scale)
+    positions, normals, texcoords, indices, bbox = generate_mesh(
+        w, h, grid, height_grid, height_scale, alpha_grid)
 
     material = {"roughness": 0.3, "metalness": 1.0, "base_color": [1.0, 1.0, 1.0, 1.0]}
     if os.path.exists(material_path):
@@ -240,6 +317,7 @@ def process_model(model_dir, out_dir, grid, height_scale):
         "height": h,
         "vertices": len(positions) // 3,
         "triangles": len(indices) // 3,
+        "content_bbox": list(bbox),
         "albedo": os.path.basename(albedo_path) if os.path.exists(albedo_path) else None,
         "heightmap": os.path.basename(heightmap_path),
         "normalmap": os.path.basename(normalmap_path) if os.path.exists(normalmap_path) else None,
@@ -261,6 +339,7 @@ def write_rmsh(path, positions, normals, texcoords, indices, roughness, metalnes
     """Write a minimal .bin sidecar for the reG2 model viewer/engine.
 
     Format: header + [positions(n*3)] [normals(n*3 if hasNormals)] [texcoords(n*2 if hasTexcoords)] [indices(t*3 u32)].
+    Positions/normals are Y-up (x=spriteX, y=height, z=spriteY), same as the .glb.
     Header: magic 'RMSH', version 1, vertexCount, indexCount, hasNormals, hasTexcoords, roughness, metalness.
     """
     n_verts = len(positions) // 3

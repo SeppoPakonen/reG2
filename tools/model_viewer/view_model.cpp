@@ -228,23 +228,25 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
 
     // Interleave to [pos(3), normal(3), uv(2)] per vertex for the 3D shader
     // (attribute locations 0/1/2). Missing normals default to +Y, UVs to (0,0).
-    // Positions arrive in sprite-pixel units (x,y spanning the sprite, z the small
-    // height displacement), e.g. [-64,64] for a 128px sprite: far too large for the
-    // viewer's camera. Normalize for display: center x/y into [-1,1] (uniform scale,
-    // aspect preserved), z into [0, 0.25] by its own range (relief exaggerated).
-    float minX = 0, maxX = 0, minY = 0, maxY = 0, maxZ = 0;
+    // Positions are Y-up sprite-pixel units (x=spriteX, y=height relief,
+    // z=spriteY; the flat bottom polygon sits at y=0): far too large for the
+    // viewer's camera. Normalize for display: center x/z into [-1,1] (uniform
+    // scale, ground-plane aspect preserved), y into [0, 0.25] by its own range
+    // (relief exaggerated). Passing spriteY through as world Y instead would
+    // roll the car 90 degrees onto its side, wheels toward the sky.
+    float minX = 0, maxX = 0, minZ = 0, maxZ = 0, maxY = 0;
     for (u32 i = 0; i < vcount; ++i) {
         float x, y, z;
         std::memcpy(&x, posP + i * 12, 4); std::memcpy(&y, posP + i * 12 + 4, 4); std::memcpy(&z, posP + i * 12 + 8, 4);
-        if (i == 0) { minX = maxX = x; minY = maxY = y; }
+        if (i == 0) { minX = maxX = x; minZ = maxZ = z; }
         minX = std::min(minX, x); maxX = std::max(maxX, x);
-        minY = std::min(minY, y); maxY = std::max(maxY, y);
-        maxZ = std::max(maxZ, z);
+        minZ = std::min(minZ, z); maxZ = std::max(maxZ, z);
+        maxY = std::max(maxY, y);
     }
-    const float rangeXY = std::max(maxX - minX, maxY - minY);
-    const float sXY = rangeXY > 0 ? 2.0f / rangeXY : 1.0f;
-    const float cx = 0.5f * (minX + maxX), cy = 0.5f * (minY + maxY);
-    const float sZ = maxZ > 0 ? 0.25f / maxZ : 0.0f;
+    const float rangeXZ = std::max(maxX - minX, maxZ - minZ);
+    const float sXZ = rangeXZ > 0 ? 2.0f / rangeXZ : 1.0f;
+    const float cx = 0.5f * (minX + maxX), cz = 0.5f * (minZ + maxZ);
+    const float sY = maxY > 0 ? 0.25f / maxY : 0.0f;
 
     std::vector<float> verts;
     verts.reserve((size_t)vcount * 8);
@@ -259,7 +261,7 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
         if (hasTexcoords) {
             std::memcpy(&u, uvP + i * 8, 4); std::memcpy(&v, uvP + i * 8 + 4, 4);
         }
-        verts.push_back((x - cx) * sXY); verts.push_back((y - cy) * sXY); verts.push_back(z * sZ);
+        verts.push_back((x - cx) * sXZ); verts.push_back(y * sY); verts.push_back((z - cz) * sXZ);
         verts.push_back(nx); verts.push_back(ny); verts.push_back(nz);
         verts.push_back(u); verts.push_back(v);
     }
