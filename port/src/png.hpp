@@ -1,7 +1,7 @@
 // Embedded PNGs (port/resources) decoded to RGBA for the renderer's textures.
 #pragma once
 
-#include "types.hpp"
+#include "../../Source/types.hpp"
 #include <stddef.h>
 #include <vector>
 

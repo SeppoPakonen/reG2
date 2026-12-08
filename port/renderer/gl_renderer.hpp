@@ -6,6 +6,8 @@
 
 #include "gl_funcs.hpp"
 #include "renderer.hpp"
+#include <map>
+#include <string>
 #include <vector>
 #if defined(__ANDROID__)
     #include <unordered_set>
@@ -30,6 +32,18 @@ struct RTexture
     std::vector<u32> mCopy; // the last upload
     RMipmaps mMipmaps;
 #endif
+};
+
+// RMSH mesh for 3D model rendering (Task 18): CPU-side vertex data
+// transformed from model space to screen space per-draw.
+struct RMSHMesh
+{
+    std::vector<f32> positions;  // 3 floats per vertex (x, y, z)
+    std::vector<f32> texcoords;  // 2 floats per vertex (u, v)
+    std::vector<u32> indices;    // triangle indices
+    u32 vertexCount = 0;
+    u32 indexCount = 0;
+    bool loaded = false;
 };
 
 class GLRenderer : public IRenderer
@@ -146,6 +160,11 @@ class GLRenderer : public IRenderer
     void ApplyTextureFilter();
     void DrawFullscreen();
     GLuint CompileProgram(const char* vs, const char* fs, const char** ppError);
+
+    // RMSH mesh support (Task 18): load and cache 3D models from per-user cache dir.
+    std::string GetModelCacheDir() const;
+    RMSHMesh* LoadRMSHForTexture(RTexture* pTex, const char* modelName);
+    void FreeRMSHMeshes();
 
     GLFuncs gl;
     bool mReady;
@@ -316,4 +335,9 @@ class GLRenderer : public IRenderer
     s32 mHeatW = 0;
     s32 mHeatH = 0;
     GLint mUniHeatScale = -1;
+
+    // RMSH mesh cache (Task 18): texture -> mesh, loaded from per-user cache dir.
+    std::map<RTexture*, RMSHMesh> mMeshCache;
+    std::string mModelCacheDir; // cached cache dir path, empty if not determined yet
+    bool mModelCacheDirDetermined = false;
 };

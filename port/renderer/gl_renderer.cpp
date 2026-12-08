@@ -4,6 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <stdio.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#include <pwd.h>
+#endif
 
 
 namespace
@@ -862,6 +870,7 @@ void GLRenderer::Shutdown()
     gl.glDeleteProgram(mStereoProgram);
     FreeStereoTextures();
     FreeHaze();
+    FreeRMSHMeshes();
     mReady = false;
 }
 
@@ -1307,6 +1316,169 @@ void GLRenderer::UploadPBR(RTexture* pTex, s32 width, s32 height, const u8* pHei
     gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, width, height, 0, GL_RG, GL_UNSIGNED_BYTE, pNormal);
 }
 
+std::string GLRenderer::GetModelCacheDir() const
+{
+    if (mModelCacheDirDetermined)
+    {
+        return mModelCacheDir;
+    }
+    // Check environment override first (for testing)
+    if (const char* env = getenv("GTA2GL_MODEL_CACHE"))
+    {
+        const_cast<GLRenderer*>(this)->mModelCacheDir = env;
+        const_cast<GLRenderer*>(this)->mModelCacheDirDetermined = true;
+        return mModelCacheDir;
+    }
+#if defined(_WIN32)
+    // Windows: %LOCALAPPDATA%/reG2/models
+    char path[MAX_PATH];
+    if (SUCCEEDED(SHGetFolderPathA(NULL, CSIDL_LOCAL_APPDATA, NULL, 0, path)))
+    {
+        const_cast<GLRenderer*>(this)->mModelCacheDir = std::string(path) + "\\reG2\\models";
+        const_cast<GLRenderer*>(this)->mModelCacheDirDetermined = true;
+        return mModelCacheDir;
+    }
+#else
+    // Linux: $XDG_CACHE_HOME/reG2/models or ~/.cache/reG2/models
+    const char* xdg = getenv("XDG_CACHE_HOME");
+    if (xdg && *xdg)
+    {
+        const_cast<GLRenderer*>(this)->mModelCacheDir = std::string(xdg) + "/reG2/models";
+        const_cast<GLRenderer*>(this)->mModelCacheDirDetermined = true;
+        return mModelCacheDir;
+    }
+    const char* home = getenv("HOME");
+    if (!home || !*home)
+    {
+        struct passwd* pw = getpwuid(getuid());
+        home = pw ? pw->pw_dir : nullptr;
+    }
+    if (home && *home)
+    {
+        const_cast<GLRenderer*>(this)->mModelCacheDir = std::string(home) + "/.cache/reG2/models";
+        const_cast<GLRenderer*>(this)->mModelCacheDirDetermined = true;
+        return mModelCacheDir;
+    }
+#endif
+    const_cast<GLRenderer*>(this)->mModelCacheDirDetermined = true;
+    return "";
+}
+
+RMSHMesh* GLRenderer::LoadRMSHForTexture(RTexture* pTex, const char* modelName)
+{
+    if (!pTex || !modelName || !*modelName)
+    {
+        return nullptr;
+    }
+    // Check cache first
+    auto it = mMeshCache.find(pTex);
+    if (it != mMeshCache.end())
+    {
+        return it->second.loaded ? &it->second : nullptr;
+    }
+    // Try to load from cache dir: <cache>/<modelName>/<modelName>.bin
+    std::string cacheDir = GetModelCacheDir();
+    if (cacheDir.empty())
+    {
+        mMeshCache[pTex] = RMSHMesh();
+        return nullptr;
+    }
+    std::string binPath = cacheDir + "/" + modelName + "/" + modelName + ".bin";
+    FILE* f = fopen(binPath.c_str(), "rb");
+    if (!f)
+    {
+        mMeshCache[pTex] = RMSHMesh();
+        return nullptr;
+    }
+    fseek(f, 0, SEEK_END);
+    long fileSize = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (fileSize < 26)
+    {
+        fclose(f);
+        mMeshCache[pTex] = RMSHMesh();
+        return nullptr;
+    }
+    std::vector<u8> data(fileSize);
+    if (fread(data.data(), 1, fileSize, f) != (size_t)fileSize)
+    {
+        fclose(f);
+        mMeshCache[pTex] = RMSHMesh();
+        return nullptr;
+    }
+    fclose(f);
+    // Parse RMSH header: magic(4), version(4), vertexCount(4), indexCount(4), hasNormals(1), hasTexcoords(1), padding(2), roughness(4), metalness(4)
+    if (memcmp(data.data(), "RMSH", 4) != 0)
+    {
+        mMeshCache[pTex] = RMSHMesh();
+        return nullptr;
+    }
+    u32 vcount = 0, icount = 0;
+    memcpy(&vcount, data.data() + 8, 4);
+    memcpy(&icount, data.data() + 12, 4);
+    u8 hasNormals = data[16];
+    u8 hasTexcoords = data[17];
+    if (vcount == 0 || icount == 0)
+    {
+        mMeshCache[pTex] = RMSHMesh();
+        return nullptr;
+    }
+    size_t posBytes = vcount * 3 * sizeof(f32);
+    size_t normBytes = hasNormals ? vcount * 3 * sizeof(f32) : 0;
+    size_t uvBytes = hasTexcoords ? vcount * 2 * sizeof(f32) : 0;
+    size_t idxBytes = icount * sizeof(u32);
+    if (26 + posBytes + normBytes + uvBytes + idxBytes > data.size())
+    {
+        mMeshCache[pTex] = RMSHMesh();
+        return nullptr;
+    }
+    RMSHMesh mesh;
+    mesh.vertexCount = vcount;
+    mesh.indexCount = icount;
+    mesh.positions.reserve(vcount * 3);
+    mesh.texcoords.reserve(vcount * 2);
+    const u8* p = data.data() + 26;
+    for (u32 i = 0; i < vcount; ++i)
+    {
+        f32 x, y, z;
+        memcpy(&x, p, 4); memcpy(&y, p + 4, 4); memcpy(&z, p + 8, 4); p += 12;
+        mesh.positions.push_back(x);
+        mesh.positions.push_back(y);
+        mesh.positions.push_back(z);
+        if (hasNormals)
+        {
+            p += 12; // skip normals (not used for screen-space transform)
+        }
+        if (hasTexcoords)
+        {
+            f32 u, v;
+            memcpy(&u, p, 4); memcpy(&v, p + 4, 4); p += 8;
+            mesh.texcoords.push_back(u);
+            mesh.texcoords.push_back(v);
+        }
+        else
+        {
+            mesh.texcoords.push_back(0.0f);
+            mesh.texcoords.push_back(0.0f);
+        }
+    }
+    mesh.indices.reserve(icount);
+    for (u32 i = 0; i < icount; ++i)
+    {
+        u32 idx;
+        memcpy(&idx, p + i * 4, 4);
+        mesh.indices.push_back(idx);
+    }
+    mesh.loaded = true;
+    mMeshCache[pTex] = std::move(mesh);
+    return &mMeshCache[pTex];
+}
+
+void GLRenderer::FreeRMSHMeshes()
+{
+    mMeshCache.clear();
+}
+
 void GLRenderer::FreeTexture(RTexture* pTex)
 {
     if (!pTex)
@@ -1318,6 +1490,8 @@ void GLRenderer::FreeTexture(RTexture* pTex)
         Flush();
         mBatchTex = 0;
     }
+    // Remove mesh cache entry for this texture (Task 18)
+    mMeshCache.erase(pTex);
     if (mReady)
     {
         if (pTex->mId)
@@ -1738,9 +1912,99 @@ void GLRenderer::Flush()
         gl.glUniform1i(mScene[scene].mNormalmapTex, 1);
         gl.glUniform1f(mScene[scene].mNormalmapScale, 0.5f);
     }
-    gl.glDrawArrays(GL_TRIANGLES, 0, (GLsizei)mBatch.size());
-    mDrawCalls++;
-    mVertices += (u32)mBatch.size();
+    // Task 18: 3D model rendering - when m3DModels is enabled and RS_HEIGHTMAP is set,
+    // try to draw the RMSH mesh instead of the billboard quad. The mesh is transformed
+    // from model space to screen space using the quad corners from the batch.
+    bool drewMesh = false;
+    if (mOptions.m3DModels && (state & RS_HEIGHTMAP) && mBatchTex && mBatch.size() >= 6)
+    {
+        // Look up mesh for this texture (try to load if not cached)
+        RMSHMesh* mesh = nullptr;
+        auto it = mMeshCache.find(mBatchTex);
+        if (it != mMeshCache.end() && it->second.loaded)
+        {
+            mesh = &it->second;
+        }
+        else if (it == mMeshCache.end())
+        {
+            // Try to load mesh by texture name convention. Model name is derived from
+            // texture - for now, use a placeholder. The game code would need to set
+            // the model name or we load by trying common patterns.
+            // Attempt load with empty name will fail gracefully (mesh stays unloaded).
+            // TODO: Wire texture->model name mapping when PBR assets are integrated.
+            mesh = LoadRMSHForTexture(mBatchTex, "");
+        }
+        if (mesh && mesh->loaded && mesh->vertexCount > 0)
+        {
+            // Extract quad corners from first 4 vertices of batch (2 triangles = 6 verts, 4 unique corners)
+            // Vertex order for a quad: 0,1,2, 2,3,0 (typical) - corners are verts 0,1,2,3
+            const RVertex& v0 = mBatch[0]; // top-left
+            const RVertex& v1 = mBatch[1]; // top-right  
+            const RVertex& v2 = mBatch[2]; // bottom-right
+            const RVertex& v3 = mBatch[3]; // bottom-left
+            // Transform mesh vertices to screen space
+            std::vector<RVertex> meshVerts;
+            meshVerts.reserve(mesh->indexCount);
+            for (u32 i = 0; i < mesh->indexCount; ++i)
+            {
+                u32 idx = mesh->indices[i];
+                if (idx >= mesh->vertexCount)
+                {
+                    continue;
+                }
+                f32 mx = mesh->positions[idx * 3 + 0];
+                f32 my = mesh->positions[idx * 3 + 1];
+                f32 mz = mesh->positions[idx * 3 + 2];
+                f32 mu = mesh->texcoords[idx * 2 + 0];
+                f32 mv = mesh->texcoords[idx * 2 + 1];
+                // Bilinear interpolate quad position by UV
+                // Top edge: v0->v1, Bottom edge: v3->v2
+                f32 topX = v0.x + (v1.x - v0.x) * mu;
+                f32 topY = v0.y + (v1.y - v0.y) * mu;
+                f32 botX = v3.x + (v2.x - v3.x) * mu;
+                f32 botY = v3.y + (v2.y - v3.y) * mu;
+                f32 screenX = topX + (botX - topX) * mv;
+                f32 screenY = topY + (botY - topY) * mv;
+                // Displace Y by height (mesh Z, scaled). Screen Y is down, so subtract.
+                screenY -= mz;
+                // Interpolate other attributes similarly (simplified: use average)
+                RVertex out = v0; // copy base attributes
+                out.x = screenX;
+                out.y = screenY;
+                out.u = mu;
+                out.v = mv;
+                // Interpolate rhw, wx, wy, wz
+                f32 rhwTop = v0.rhw + (v1.rhw - v0.rhw) * mu;
+                f32 rhwBot = v3.rhw + (v2.rhw - v3.rhw) * mu;
+                out.rhw = rhwTop + (rhwBot - rhwTop) * mv;
+                f32 wxTop = v0.wx + (v1.wx - v0.wx) * mu;
+                f32 wxBot = v3.wx + (v2.wx - v3.wx) * mu;
+                out.wx = wxTop + (wxBot - wxTop) * mv;
+                f32 wyTop = v0.wy + (v1.wy - v0.wy) * mu;
+                f32 wyBot = v3.wy + (v2.wy - v3.wy) * mu;
+                out.wy = wyTop + (wyBot - wyTop) * mv;
+                f32 wzTop = v0.wz + (v1.wz - v0.wz) * mu;
+                f32 wzBot = v3.wz + (v2.wz - v3.wz) * mu;
+                out.wz = wzTop + (wzBot - wzTop) * mv;
+                meshVerts.push_back(out);
+            }
+            if (!meshVerts.empty())
+            {
+                gl.glBindBuffer(GL_ARRAY_BUFFER, mVbo);
+                gl.glBufferData(GL_ARRAY_BUFFER, meshVerts.size() * sizeof(RVertex), &meshVerts[0], GL_STREAM_DRAW);
+                gl.glDrawArrays(GL_TRIANGLES, 0, (GLsizei)meshVerts.size());
+                mDrawCalls++;
+                mVertices += (u32)meshVerts.size();
+                drewMesh = true;
+            }
+        }
+    }
+    if (!drewMesh)
+    {
+        gl.glDrawArrays(GL_TRIANGLES, 0, (GLsizei)mBatch.size());
+        mDrawCalls++;
+        mVertices += (u32)mBatch.size();
+    }
     mBatch.clear();
 }
 

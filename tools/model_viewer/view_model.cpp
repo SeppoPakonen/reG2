@@ -217,14 +217,20 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
     size_t idxBytes = icount * sizeof(u32);
     if (26 + posBytes + normBytes + uvBytes + idxBytes > file.size()) return false;
 
-    // Extract interleaved vertex data: x, y, z, [u, v]
     std::vector<float> verts;
+    std::vector<float> normalsData;
     verts.reserve(vcount * (3 + (hasTexcoords ? 2 : 0)));
+    normalsData.reserve(hasNormals ? vcount * 3 : 0);
     const unsigned char* p = file.data() + 26;
     for (u32 i = 0; i < vcount; ++i) {
         float x, y, z;
         std::memcpy(&x, p, 4); std::memcpy(&y, p + 4, 4); std::memcpy(&z, p + 8, 4); p += 12;
         verts.push_back(x); verts.push_back(y); verts.push_back(z);
+        if (hasNormals) {
+            float nx, ny, nz;
+            std::memcpy(&nx, p, 4); std::memcpy(&ny, p + 4, 4); std::memcpy(&nz, p + 8, 4); p += 12;
+            normalsData.push_back(nx); normalsData.push_back(ny); normalsData.push_back(nz);
+        }
         if (hasTexcoords) {
             float u, v;
             std::memcpy(&u, p, 4); std::memcpy(&v, p + 4, 4); p += 8;
@@ -247,11 +253,16 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
 
     glBindVertexArray(mVao);
     glBindBuffer(GL_ARRAY_BUFFER, mVbo);
-    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STATIC_DRAW);
+    // Stride: 3 pos + (hasTexcoords?2:0) tex + (hasNormals?3:0) normal floats
+    int stride = (int)(verts.size() / vcount) * sizeof(float);
+    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float) + normalsData.size() * sizeof(float), nullptr, GL_STATIC_DRAW);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, verts.size() * sizeof(float), verts.data());
+    if (hasNormals) {
+        glBufferSubData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), normalsData.size() * sizeof(float), normalsData.data());
+    }
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mEbo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(unsigned short), idx.data(), GL_STATIC_DRAW);
 
-    int stride = (int)(verts.size() / vcount) * sizeof(float); // bytes per vertex
     // attribute 0: position (3 floats)
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
@@ -259,6 +270,11 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
     if (hasTexcoords) {
         glEnableVertexAttribArray(1);
         glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)(sizeof(float)*3));
+    }
+    // attribute 2: normal (3 floats) if present
+    if (hasNormals) {
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, (void*)(sizeof(float)*3 + (hasTexcoords ? sizeof(float)*2 : 0)));
     }
     glBindVertexArray(0);
 
@@ -351,9 +367,61 @@ void main() {
 }
 )";
 
+// 3D model shader: draws RMSH .bin mesh with positions/normals/texcoords
+static const char* kVS3D = R"(
+#version 330 core
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNormal;
+layout(location=2) in vec2 aUV;
+out vec2 vUV;
+uniform mat4 uMVP;
+uniform mat4 uModel;
+void main() {
+    gl_Position = uMVP * uModel * vec4(aPos, 1.0);
+    vUV = aUV;
+}
+)";
+
+static const char* kFS3D = R"(
+#version 330 core
+uniform sampler2D uAlbedo;
+uniform sampler2D uNormalmap;
+uniform sampler2D uRoughness;
+uniform sampler2D uMetalness;
+uniform vec3 uLightPos;
+uniform vec3 uLightCol;
+uniform float uLightIntensity;
+in vec2 vUV;
+out vec4 oColor;
+void main() {
+    vec4 albedo = texture(uAlbedo, vUV);
+    if (albedo.a < 0.05) discard;
+    vec3 normal = normalize(texture(uNormalmap, vUV).rg * 2.0 - 1.0);
+    float rough = texture(uRoughness, vUV).r;
+    float metal = texture(uMetalness, vUV).r;
+    vec3 L = normalize(uLightPos);
+    vec3 V = vec3(0,0,1);
+    vec3 H = normalize(L + V);
+    float NdotL = max(dot(normal, L), 0.0);
+    float NdotH = max(dot(normal, H), 0.0);
+    float NdotV = max(dot(normal, V), 0.0);
+    float a2 = rough * rough;
+    float denom = NdotV * NdotV * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159 * denom * denom);
+    float F = mix(pow(1.0 - NdotH, 5.0), 1.0, metal);
+    float G = 2.0 * NdotL * NdotV / (NdotV + sqrt(NdotV * NdotV * (1.0 - rough) + rough));
+    vec3 spec = D * F * G / (4.0 * NdotV + 1e-5);
+    vec3 kd = (1.0 - F) * (1.0 - metal);
+    vec3 diffuse = kd * albedo.rgb / 3.14159;
+    vec3 light = uLightCol * uLightIntensity * (diffuse + spec) * NdotL;
+    vec3 ambient = albedo.rgb * 0.2;
+    oColor = vec4(ambient + light, albedo.a);
+}
+)";
+
 // --- Viewer init / shutdown ---
 
-bool InitViewer(ViewerState& vs, const char* assetDir)
+bool InitViewer(ViewerState& vs, const char* assetDir, const char* cacheDir)
 {
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -385,6 +453,18 @@ bool InitViewer(ViewerState& vs, const char* assetDir)
     }
     vs.selectedModel = 0;
 
+    // Try to load RMSH model from cache directory
+    if (cacheDir && *cacheDir && !vs.models.empty()) {
+        const ModelAsset& m = vs.models[vs.selectedModel];
+        char binPath[512];
+        std::snprintf(binPath, sizeof(binPath), "%s/%s/%s.bin", cacheDir, m.name.c_str(), m.name.c_str());
+        if (std::filesystem::exists(binPath)) {
+            if (LoadRMSHModel(vs, binPath)) {
+                std::printf("[Viewer] Loaded RMSH model from %s\n", binPath);
+            }
+        }
+    }
+
     GLuint vsId = CompileShader(GL_VERTEX_SHADER, kVS);
     GLuint fsId = CompileShader(GL_FRAGMENT_SHADER, kFS);
     vs.shader = LinkProgram(vsId, fsId);
@@ -403,6 +483,16 @@ bool InitViewer(ViewerState& vs, const char* assetDir)
     vs.uLightIntensity = glGetUniformLocation(vs.shader, "uLightIntensity");
     vs.uMode3D = glGetUniformLocation(vs.shader, "uMode3D");
     vs.uHeightScale = glGetUniformLocation(vs.shader, "uHeightScale");
+
+    // 3D model shader
+    GLuint vs3D = CompileShader(GL_VERTEX_SHADER, kVS3D);
+    GLuint fs3D = CompileShader(GL_FRAGMENT_SHADER, kFS3D);
+    vs.shader3D = LinkProgram(vs3D, fs3D);
+    glDeleteShader(vs3D);
+    glDeleteShader(fs3D);
+    if (vs.shader3D) {
+        vs.uModel = glGetUniformLocation(vs.shader3D, "uModel");
+    }
 
     glGenVertexArrays(1, &vs.vao);
     glGenBuffers(1, &vs.vbo);
@@ -435,6 +525,10 @@ void ShutdownViewer(ViewerState& vs)
         if (m.metalness) glDeleteTextures(1, &m.metalness);
     }
     if (vs.shader) glDeleteProgram(vs.shader);
+    if (vs.shader3D) glDeleteProgram(vs.shader3D);
+    if (vs.mesh.vao) glDeleteVertexArrays(1, &vs.mesh.vao);
+    if (vs.mesh.vbo) glDeleteBuffers(1, &vs.mesh.vbo);
+    if (vs.mesh.ebo) glDeleteBuffers(1, &vs.mesh.ebo);
     if (vs.vao) glDeleteVertexArrays(1, &vs.vao);
     if (vs.vbo) glDeleteBuffers(1, &vs.vbo);
     if (vs.ebo) glDeleteBuffers(1, &vs.ebo);
@@ -462,27 +556,49 @@ void RenderFrame(ViewerState& vs)
     Mat4 view = LookAt(eye, vs.camera.target, {0,1,0});
     Mat4 proj = Perspective(0.785f, float(vs.viewW)/vs.viewH, 0.1f, 100.0f);
     Mat4 mvp = Mul(proj, view);
-
-    glUseProgram(vs.shader);
-    glUniformMatrix4fv(vs.uMVP, 1, GL_FALSE, mvp.m);
+    Mat4 modelMatrix = Mat4{{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1}};
 
     const ModelAsset& m = vs.models[vs.selectedModel];
-    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, m.albedo);   glUniform1i(vs.uAlbedo, 0);
-    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, m.heightmap); glUniform1i(vs.uHeightmap, 1);
-    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, m.normalmap); glUniform1i(vs.uNormalmap, 2);
-    glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, m.roughness); glUniform1i(vs.uRoughness, 3);
-    glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, m.metalness); glUniform1i(vs.uMetalness, 4);
 
-    Vec3 lightPos = vs.light.position();
-    glUniform3fv(vs.uLightPos, 1, &lightPos.x);
-    glUniform3fv(vs.uLightCol, 1, &vs.light.color.x);
-    glUniform1f(vs.uLightIntensity, vs.light.intensity);
-    glUniform1i(vs.uMode3D, vs.billboardMode ? 0 : 1);
-    glUniform1f(vs.uHeightScale, 0.15f);
-
-    glBindVertexArray(vs.vao);
-    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, nullptr);
-    glBindVertexArray(0);
+    // Choose rendering path: 3D model from RMSH .bin when loaded and mesh mode, otherwise billboard quad
+    if (vs.mesh.loaded && !vs.billboardMode) {
+        // 3D model: use the 3D model shader, MVP + model matrix
+        glUseProgram(vs.shader3D);
+        glUniformMatrix4fv(vs.uMVP, 1, GL_FALSE, mvp.m);
+    if (vs.uModel >= 0) {
+        glUniformMatrix4fv(vs.uModel, 1, GL_FALSE, modelMatrix.m);
+    }
+        // Vertex attributes: position (3f), normal (3f), texcoord (2f) -> stride 8f
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)0);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)(3*sizeof(float)));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)(5*sizeof(float)));
+        // Textures for the 3D model
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, m.albedo);   glUniform1i(vs.uAlbedo, 0);
+        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, m.heightmap); glUniform1i(vs.uHeightmap, 1);
+        glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, m.normalmap); glUniform1i(vs.uNormalmap, 2);
+        glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, m.roughness); glUniform1i(vs.uRoughness, 3);
+        glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, m.metalness); glUniform1i(vs.uMetalness, 4);
+        // Draw the RMSH mesh: positions in the VBO, indices from the EBO
+        glBindVertexArray(vs.mesh.vao);
+        glDrawElements(GL_TRIANGLES, (GLsizei)vs.mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+        glBindVertexArray(0);
+    } else {
+        // Billboard quad fallback: existing path
+        glUseProgram(vs.shader);
+        glUniformMatrix4fv(vs.uMVP, 1, GL_FALSE, mvp.m);
+        glUniform1i(vs.uAlbedo, 0);
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, m.albedo);   glUniform1i(vs.uAlbedo, 0);
+        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, m.heightmap); glUniform1i(vs.uHeightmap, 1);
+        glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, m.normalmap); glUniform1i(vs.uNormalmap, 2);
+        glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, m.roughness); glUniform1i(vs.uRoughness, 3);
+        glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, m.metalness); glUniform1i(vs.uMetalness, 4);
+        glBindVertexArray(vs.vao);
+        glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, nullptr);
+        glBindVertexArray(0);
+    }
 
     static int frames = 0; static double t = 0;
     frames++; t += dt;

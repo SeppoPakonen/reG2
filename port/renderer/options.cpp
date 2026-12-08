@@ -92,11 +92,16 @@ void OptionsFile::Load()
             }
             else if (key == "3d_model_detail")
             {
-                o.mModelDetail = (u32)Clamp01(value) * 7.0f;
-                if (o.mModelDetail < 3)
+                u32 d = (u32)value;
+                if (d < 3)
                 {
-                    o.mModelDetail = 3;
+                    d = 3;
                 }
+                if (d > 7)
+                {
+                    d = 7;
+                }
+                o.mModelDetail = d;
             }
         }
         fclose(f);

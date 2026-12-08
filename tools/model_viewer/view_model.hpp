@@ -92,6 +92,9 @@ struct ViewerState
     bool billboardMode = true;   // false = heightfield-displaced 3D model
     int selectedModel = 0;
 
+    // Cache dir with generated .bin/.glb models (e.g. ~/.cache/reG2/models)
+    std::string cacheDir;
+
     Camera camera;
     Light light;
 
@@ -110,13 +113,16 @@ struct ViewerState
     GLint uMode3D = -1;          // 0 billboard, 1 heightfield
     GLint uHeightScale = -1;     // heightmap multiplier
 
+    // 3D model shader program (for RMSH .bin meshes)
+    GLuint shader3D = 0;
+
     // time
     double lastTime = 0.0;
     double elapsed = 0.0;
 };
 
 // Function declarations (implemented in view_model.cpp)
-bool InitViewer(ViewerState&, const char* assetDir);
+bool InitViewer(ViewerState&, const char* assetDir, const char* cacheDir);
 void ShutdownViewer(ViewerState&);
 bool LoadModels(ViewerState&, const char* assetDir);
 ModelAsset LoadModelAssets(const char* dir);
