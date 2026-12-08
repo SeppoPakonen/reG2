@@ -11,6 +11,8 @@
 
 // --- Math helpers (defined once) ---
 
+static bool gVerbose = false; // mirrors ViewerState::verbose for free helpers below
+
 Mat4 Perspective(float fovY, float aspect, float nearZ, float farZ)
 {
     Mat4 r{}; float f = 1.0f / std::tanf(fovY * 0.5f);
@@ -29,7 +31,7 @@ Mat4 LookAt(const Vec3& eye, const Vec3& center, const Vec3& up)
     Vec3 u = {s.y*f.z - s.z*f.y, s.z*f.x - s.x*f.z, s.x*f.y - s.y*f.x};
     r.m[0]=s.x; r.m[4]=s.y; r.m[8]=s.z; r.m[12]=-(s.x*eye.x + s.y*eye.y + s.z*eye.z);
     r.m[1]=u.x; r.m[5]=u.y; r.m[9]=u.z; r.m[13]=-(u.x*eye.x + u.y*eye.y + u.z*eye.z);
-    r.m[2]=-f.x; r.m[6]=-f.y; r.m[10]=-f.z; r.m[14]=-(f.x*eye.x + f.y*eye.y + f.z*eye.z);
+    r.m[2]=-f.x; r.m[6]=-f.y; r.m[10]=-f.z; r.m[14]=(f.x*eye.x + f.y*eye.y + f.z*eye.z); // z_cam = -f.(p-eye): +f.eye
     r.m[3]=0; r.m[7]=0; r.m[11]=0; r.m[15]=1;
     return r;
 }
@@ -80,6 +82,7 @@ GLuint UploadPNGFromFile(const char* path, GLenum internalFormat, GLenum format,
         std::fprintf(stderr, "Failed to decode %s\n", path);
         return 0;
     }
+    if (gVerbose) std::printf("[verbose] tex %s %dx%d\n", path, w, h);
     GLuint tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
@@ -217,35 +220,58 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
     size_t idxBytes = icount * sizeof(u32);
     if (26 + posBytes + normBytes + uvBytes + idxBytes > file.size()) return false;
 
-    std::vector<float> verts;
-    std::vector<float> normalsData;
-    verts.reserve(vcount * (3 + (hasTexcoords ? 2 : 0)));
-    normalsData.reserve(hasNormals ? vcount * 3 : 0);
-    const unsigned char* p = file.data() + 26;
+    // The body is planar: [positions][normals][texcoords][indices].
+    const unsigned char* posP = file.data() + 26;
+    const unsigned char* normP = posP + posBytes;
+    const unsigned char* uvP = normP + normBytes;
+    const unsigned char* idxP = uvP + uvBytes;
+
+    // Interleave to [pos(3), normal(3), uv(2)] per vertex for the 3D shader
+    // (attribute locations 0/1/2). Missing normals default to +Y, UVs to (0,0).
+    // Positions arrive in sprite-pixel units (x,y spanning the sprite, z the small
+    // height displacement), e.g. [-64,64] for a 128px sprite: far too large for the
+    // viewer's camera. Normalize for display: center x/y into [-1,1] (uniform scale,
+    // aspect preserved), z into [0, 0.25] by its own range (relief exaggerated).
+    float minX = 0, maxX = 0, minY = 0, maxY = 0, maxZ = 0;
     for (u32 i = 0; i < vcount; ++i) {
         float x, y, z;
-        std::memcpy(&x, p, 4); std::memcpy(&y, p + 4, 4); std::memcpy(&z, p + 8, 4); p += 12;
-        verts.push_back(x); verts.push_back(y); verts.push_back(z);
+        std::memcpy(&x, posP + i * 12, 4); std::memcpy(&y, posP + i * 12 + 4, 4); std::memcpy(&z, posP + i * 12 + 8, 4);
+        if (i == 0) { minX = maxX = x; minY = maxY = y; }
+        minX = std::min(minX, x); maxX = std::max(maxX, x);
+        minY = std::min(minY, y); maxY = std::max(maxY, y);
+        maxZ = std::max(maxZ, z);
+    }
+    const float rangeXY = std::max(maxX - minX, maxY - minY);
+    const float sXY = rangeXY > 0 ? 2.0f / rangeXY : 1.0f;
+    const float cx = 0.5f * (minX + maxX), cy = 0.5f * (minY + maxY);
+    const float sZ = maxZ > 0 ? 0.25f / maxZ : 0.0f;
+
+    std::vector<float> verts;
+    verts.reserve((size_t)vcount * 8);
+    for (u32 i = 0; i < vcount; ++i) {
+        float x, y, z;
+        std::memcpy(&x, posP + i * 12, 4); std::memcpy(&y, posP + i * 12 + 4, 4); std::memcpy(&z, posP + i * 12 + 8, 4);
+        float nx = 0.0f, ny = 1.0f, nz = 0.0f;
         if (hasNormals) {
-            float nx, ny, nz;
-            std::memcpy(&nx, p, 4); std::memcpy(&ny, p + 4, 4); std::memcpy(&nz, p + 8, 4); p += 12;
-            normalsData.push_back(nx); normalsData.push_back(ny); normalsData.push_back(nz);
+            std::memcpy(&nx, normP + i * 12, 4); std::memcpy(&ny, normP + i * 12 + 4, 4); std::memcpy(&nz, normP + i * 12 + 8, 4);
         }
+        float u = 0.0f, v = 0.0f;
         if (hasTexcoords) {
-            float u, v;
-            std::memcpy(&u, p, 4); std::memcpy(&v, p + 4, 4); p += 8;
-            verts.push_back(u); verts.push_back(v);
+            std::memcpy(&u, uvP + i * 8, 4); std::memcpy(&v, uvP + i * 8 + 4, 4);
         }
+        verts.push_back((x - cx) * sXY); verts.push_back((y - cy) * sXY); verts.push_back(z * sZ);
+        verts.push_back(nx); verts.push_back(ny); verts.push_back(nz);
+        verts.push_back(u); verts.push_back(v);
     }
     std::vector<unsigned short> idx;
     idx.reserve(icount);
     for (u32 i = 0; i < icount; ++i) {
         u32 v;
-        std::memcpy(&v, p + i * 4, 4);
+        std::memcpy(&v, idxP + i * 4, 4);
         idx.push_back((unsigned short)v);
     }
 
-    // Setup VAO/VBO/EBO
+    // Setup VAO/VBO/EBO: one interleaved buffer, stride 8 floats.
     GLuint mVao = 0, mVbo = 0, mEbo = 0;
     glGenVertexArrays(1, &mVao);
     glGenBuffers(1, &mVbo);
@@ -253,29 +279,17 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
 
     glBindVertexArray(mVao);
     glBindBuffer(GL_ARRAY_BUFFER, mVbo);
-    // Stride: 3 pos + (hasTexcoords?2:0) tex + (hasNormals?3:0) normal floats
-    int stride = (int)(verts.size() / vcount) * sizeof(float);
-    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float) + normalsData.size() * sizeof(float), nullptr, GL_STATIC_DRAW);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, verts.size() * sizeof(float), verts.data());
-    if (hasNormals) {
-        glBufferSubData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), normalsData.size() * sizeof(float), normalsData.data());
-    }
+    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mEbo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(unsigned short), idx.data(), GL_STATIC_DRAW);
 
-    // attribute 0: position (3 floats)
+    const int stride = 8 * (int)sizeof(float);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
-    // attribute 1: texcoord (2 floats) if present
-    if (hasTexcoords) {
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)(sizeof(float)*3));
-    }
-    // attribute 2: normal (3 floats) if present
-    if (hasNormals) {
-        glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, (void*)(sizeof(float)*3 + (hasTexcoords ? sizeof(float)*2 : 0)));
-    }
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(6 * sizeof(float)));
     glBindVertexArray(0);
 
     vs.mesh.vao = mVao;
@@ -284,6 +298,8 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
     vs.mesh.indexCount = icount;
     vs.mesh.loaded = true;
     vs.meshPath = path;
+    if (vs.verbose) std::printf("[verbose] RMSH %s: %u verts, %u indices (normals=%d texcoords=%d)\n",
+                                path, vcount, icount, (int)hasNormals, (int)hasTexcoords);
     return true;
 }
 
@@ -345,7 +361,7 @@ void main() {
         normal = normalize(vec3(nm.x, nm.y, sqrt(max(0.0, 1.0 - dot(nm.xy, nm.xy)))));
         albedo.a *= smoothstep(0.0, 0.05, height);
     }
-    float rough = texture(uRoughness, vUV).r;
+    float rough = clamp(texture(uRoughness, vUV).r, 0.05, 1.0); // >0: G divides by sqrt(rough) terms
     float metal = texture(uMetalness, vUV).r;
     vec3 L = normalize(uLightPos);
     vec3 V = vec3(0,0,1);
@@ -398,7 +414,7 @@ void main() {
     if (albedo.a < 0.05) discard;
     vec2 nm = texture(uNormalmap, vUV).rg * 2.0 - 1.0;
     vec3 normal = normalize(vec3(nm.x, nm.y, sqrt(max(0.0, 1.0 - dot(nm, nm)))));
-    float rough = texture(uRoughness, vUV).r;
+    float rough = clamp(texture(uRoughness, vUV).r, 0.05, 1.0); // >0: G divides by sqrt(rough) terms
     float metal = texture(uMetalness, vUV).r;
     vec3 L = normalize(uLightPos);
     vec3 V = vec3(0,0,1);
@@ -424,6 +440,8 @@ void main() {
 
 bool InitViewer(ViewerState& vs, const char* assetDir, const char* cacheDir)
 {
+    gVerbose = vs.verbose;
+    if (gVerbose && cacheDir && *cacheDir) std::printf("[verbose] cache dir: %s\n", cacheDir);
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return false;
@@ -493,6 +511,14 @@ bool InitViewer(ViewerState& vs, const char* assetDir, const char* cacheDir)
     glDeleteShader(fs3D);
     if (vs.shader3D) {
         vs.uModel = glGetUniformLocation(vs.shader3D, "uModel");
+        vs.uMVP3D = glGetUniformLocation(vs.shader3D, "uMVP");
+        vs.uAlbedo3D = glGetUniformLocation(vs.shader3D, "uAlbedo");
+        vs.uNormalmap3D = glGetUniformLocation(vs.shader3D, "uNormalmap");
+        vs.uRoughness3D = glGetUniformLocation(vs.shader3D, "uRoughness");
+        vs.uMetalness3D = glGetUniformLocation(vs.shader3D, "uMetalness");
+        vs.uLightPos3D = glGetUniformLocation(vs.shader3D, "uLightPos");
+        vs.uLightCol3D = glGetUniformLocation(vs.shader3D, "uLightCol");
+        vs.uLightIntensity3D = glGetUniformLocation(vs.shader3D, "uLightIntensity");
     }
 
     glGenVertexArrays(1, &vs.vao);
@@ -503,8 +529,9 @@ bool InitViewer(ViewerState& vs, const char* assetDir, const char* cacheDir)
     glBufferData(GL_ARRAY_BUFFER, sizeof(gQuadVerts), gQuadVerts, GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, vs.ebo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(gQuadIdx), gQuadIdx, GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)0);
-    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)(2*sizeof(float)));
+    // gQuadVerts rows are {x, y, z, u, v}: stride 5 floats, uv at offset 3 floats.
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 5*sizeof(float), (void*)0);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5*sizeof(float), (void*)(3*sizeof(float)));
     glBindVertexArray(0);
 
     glEnable(GL_DEPTH_TEST);
@@ -563,33 +590,35 @@ void RenderFrame(ViewerState& vs)
 
     // Choose rendering path: 3D model from RMSH .bin when loaded and mesh mode, otherwise billboard quad
     if (vs.mesh.loaded && !vs.billboardMode) {
-        // 3D model: use the 3D model shader, MVP + model matrix
+        // 3D model: 3D shader, MVP + model matrix, light. The mesh VAO/VBO/EBO were
+        // configured by LoadRMSHModel (interleaved [pos,normal,uv], u16 indices);
+        // do not re-specify attribute pointers here, that would capture whatever
+        // buffer happens to be bound and corrupt the VAO.
         glUseProgram(vs.shader3D);
-        glUniformMatrix4fv(vs.uMVP, 1, GL_FALSE, mvp.m);
-    if (vs.uModel >= 0) {
-        glUniformMatrix4fv(vs.uModel, 1, GL_FALSE, modelMatrix.m);
-    }
-        // Vertex attributes: position (3f), normal (3f), texcoord (2f) -> stride 8f
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)0);
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)(3*sizeof(float)));
-        glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 8*sizeof(float), (void*)(5*sizeof(float)));
-        // Textures for the 3D model
-        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, m.albedo);   glUniform1i(vs.uAlbedo, 0);
-        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, m.heightmap); glUniform1i(vs.uHeightmap, 1);
-        glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, m.normalmap); glUniform1i(vs.uNormalmap, 2);
-        glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, m.roughness); glUniform1i(vs.uRoughness, 3);
-        glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, m.metalness); glUniform1i(vs.uMetalness, 4);
-        // Draw the RMSH mesh: positions in the VBO, indices from the EBO
+        glUniformMatrix4fv(vs.uMVP3D, 1, GL_FALSE, mvp.m);
+        if (vs.uModel >= 0) glUniformMatrix4fv(vs.uModel, 1, GL_FALSE, modelMatrix.m);
+        Vec3 lp = vs.light.position();
+        glUniform3f(vs.uLightPos3D, lp.x, lp.y, lp.z);
+        glUniform3f(vs.uLightCol3D, vs.light.color.x, vs.light.color.y, vs.light.color.z);
+        glUniform1f(vs.uLightIntensity3D, vs.light.intensity);
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, m.albedo);    glUniform1i(vs.uAlbedo3D, 0);
+        glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, m.normalmap); glUniform1i(vs.uNormalmap3D, 1);
+        glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, m.roughness); glUniform1i(vs.uRoughness3D, 2);
+        glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, m.metalness); glUniform1i(vs.uMetalness3D, 3);
         glBindVertexArray(vs.mesh.vao);
-        glDrawElements(GL_TRIANGLES, (GLsizei)vs.mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+        glDrawElements(GL_TRIANGLES, (GLsizei)vs.mesh.indexCount, GL_UNSIGNED_SHORT, nullptr);
+        vs.lastTris = (int)(vs.mesh.indexCount / 3);
         glBindVertexArray(0);
     } else {
         // Billboard quad fallback: existing path
         glUseProgram(vs.shader);
         glUniformMatrix4fv(vs.uMVP, 1, GL_FALSE, mvp.m);
+        Vec3 lp = vs.light.position();
+        glUniform3f(vs.uLightPos, lp.x, lp.y, lp.z);
+        glUniform3f(vs.uLightCol, vs.light.color.x, vs.light.color.y, vs.light.color.z);
+        glUniform1f(vs.uLightIntensity, vs.light.intensity);
+        glUniform1i(vs.uMode3D, vs.billboardMode ? 0 : 1);
+        glUniform1f(vs.uHeightScale, 1.0f);
         glUniform1i(vs.uAlbedo, 0);
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, m.albedo);   glUniform1i(vs.uAlbedo, 0);
         glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, m.heightmap); glUniform1i(vs.uHeightmap, 1);
@@ -598,6 +627,7 @@ void RenderFrame(ViewerState& vs)
         glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, m.metalness); glUniform1i(vs.uMetalness, 4);
         glBindVertexArray(vs.vao);
         glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, nullptr);
+        vs.lastTris = 2;
         glBindVertexArray(0);
     }
 
@@ -610,6 +640,53 @@ void RenderFrame(ViewerState& vs)
         SDL_SetWindowTitle(vs.window, title);
         frames = 0; t = 0;
     }
+
+    vs.frames++;
+    if (vs.verbose && vs.frames % 60 == 0) {
+        std::printf("[verbose] frame %d mode=%s model=%s tris=%d yaw=%.2f\n",
+                    vs.frames, vs.billboardMode ? "billboard" : (vs.mesh.loaded ? "mesh" : "quad"),
+                    m.name.c_str(), vs.lastTris, vs.camera.yaw);
+        std::fflush(stdout);
+    }
+    if (vs.maxFrames > 0 && vs.frames >= vs.maxFrames) {
+        if (!vs.screenshotPath.empty()) CaptureScreenshot(vs, vs.screenshotPath.c_str());
+        vs.running = false;
+    }
+}
+
+// Read back the back buffer (called from RenderFrame, before the swap) and write a
+// binary PPM (top row first). Prints how many pixels differ from the clear colour,
+// which answers "is the screen blank?" without anyone having to look at the window.
+void CaptureScreenshot(ViewerState& vs, const char* path)
+{
+    const int w = vs.viewW, h = vs.viewH;
+    auto countNonBg = [](const std::vector<unsigned char>& px) {
+        size_t nonBg = 0;
+        for (size_t i = 0; i + 3 < px.size(); i += 4) {
+            int dr = (int)px[i] - 38, dg = (int)px[i + 1] - 38, db = (int)px[i + 2] - 46;
+            if (dr * dr + dg * dg + db * db > 12) nonBg++;
+        }
+        return nonBg;
+    };
+    glFinish();
+    std::vector<unsigned char> px((size_t)w * h * 4);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    // Clear colour is (0.15, 0.15, 0.18) floats, i.e. about (38, 38, 46) bytes.
+    const size_t nonBg = countNonBg(px);
+    FILE* f = std::fopen(path, "wb");
+    if (!f) {
+        std::fprintf(stderr, "[Viewer] cannot write screenshot %s\n", path);
+        return;
+    }
+    std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int y = h - 1; y >= 0; --y) { // GL rows are bottom-first; PPM is top-first
+        const unsigned char* row = &px[(size_t)y * w * 4];
+        for (int x = 0; x < w; ++x) std::fwrite(row + x * 4, 1, 3, f);
+    }
+    std::fclose(f);
+    std::printf("[Viewer] screenshot %s: %zu/%zu px non-background (%.2f%%)\n",
+                path, nonBg, (size_t)w * h, 100.0 * (double)nonBg / ((double)w * h));
 }
 
 // --- Event handling ---

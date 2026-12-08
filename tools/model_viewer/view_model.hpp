@@ -55,7 +55,7 @@ struct ModelMesh
 struct Camera
 {
     float yaw = 0.0f;      // radians around Y (horizontal)
-    float pitch = -0.75f;  // radians around X (downwards ~43 deg)
+    float pitch = 0.45f;  // radians around X (above the model, looking down ~26 deg)
     float dist = 6.0f;     // distance from target
     Vec3 target = {0, 0, 0};
 
@@ -112,6 +112,10 @@ struct ViewerState
     GLint uLightPos = -1, uLightCol = -1, uLightIntensity = -1;
     GLint uMode3D = -1;          // 0 billboard, 1 heightfield
     GLint uHeightScale = -1;     // heightmap multiplier
+    // Uniform locations in the 3D-model program (locations are per-program).
+    GLint uAlbedo3D = -1, uNormalmap3D = -1, uRoughness3D = -1, uMetalness3D = -1;
+    GLint uMVP3D = -1;
+    GLint uLightPos3D = -1, uLightCol3D = -1, uLightIntensity3D = -1;
 
     // 3D model shader program (for RMSH .bin meshes)
     GLuint shader3D = 0;
@@ -119,6 +123,13 @@ struct ViewerState
     // time
     double lastTime = 0.0;
     double elapsed = 0.0;
+
+    // diagnostics / self-test (CLI: --verbose, --frames, --screenshot)
+    bool verbose = false;
+    int frames = 0;                 // frames rendered since start
+    int maxFrames = 0;              // 0 = run until quit; >0 = auto-exit after N frames
+    std::string screenshotPath;     // if non-empty, capture a PPM when maxFrames is hit
+    int lastTris = 0;               // triangles drawn by the last RenderFrame
 };
 
 // Function declarations (implemented in view_model.cpp)
@@ -130,5 +141,6 @@ GLuint UploadPNGFromFile(const char* path, GLenum internalFormat, GLenum format,
 GLuint CompileShader(GLenum type, const char* src);
 GLuint LinkProgram(GLuint vs, GLuint fs);
 void RenderFrame(ViewerState&);
+void CaptureScreenshot(ViewerState&, const char* path);
 void HandleEvent(ViewerState&, const SDL_Event& e);
 bool LoadRMSHModel(ViewerState&, const char* path);

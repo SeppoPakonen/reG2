@@ -264,7 +264,7 @@ def write_rmsh(path, positions, normals, texcoords, indices, roughness, metalnes
     Header: magic 'RMSH', version 1, vertexCount, indexCount, hasNormals, hasTexcoords, roughness, metalness.
     """
     n_verts = len(positions) // 3
-    n_idx = len(indices) // 3
+    n_idx = len(indices)  # number of u32 indices (triangles * 3)
 
     has_normals = normals is not None and len(normals) > 0
     has_texcoords = texcoords is not None and len(texcoords) > 0

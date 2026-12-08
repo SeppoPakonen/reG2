@@ -1,14 +1,21 @@
 // view_main.cpp — entry point for tools/model_viewer/view_model.cpp.
 // Self-contained SDL3 + OpenGL viewer: parse args, run viewer loop.
 #include "view_model.hpp"
+#include <cstdlib>
 #include <iostream>
 #include <cstring>
 
 int main(int argc, char** argv)
 {
-    // Parse args: accept --viewer flag, optionally --data <assetdir> and --cache <cachedir>
+    // Parse args: --viewer (flag), --data <assetdir>, --cache <cachedir>,
+    // --verbose/-v (per-texture/mesh/frame logging), --mesh (start in mesh mode),
+    // --frames N (auto-exit after N frames), --screenshot <file.ppm>
+    // (render --frames frames, default 60, save PPM + non-background stats, exit).
     const char* assetDir = "assets/pbr/cars";
     const char* cacheDir = "";
+    const char* screenshot = "";
+    bool verbose = false, meshMode = false;
+    int maxFrames = 0;
     for (int i = 1; i < argc; i++) {
         const char* arg = argv[i];
         if (!strcmp(arg, "--viewer")) {
@@ -17,8 +24,18 @@ int main(int argc, char** argv)
             if (i + 1 < argc) { assetDir = argv[++i]; }
         } else if (!strcmp(arg, "--cache")) {
             if (i + 1 < argc) { cacheDir = argv[++i]; }
+        } else if (!strcmp(arg, "--verbose") || !strcmp(arg, "-v")) {
+            verbose = true;
+        } else if (!strcmp(arg, "--mesh")) {
+            meshMode = true;
+        } else if (!strcmp(arg, "--frames")) {
+            if (i + 1 < argc) { maxFrames = std::atoi(argv[++i]); }
+        } else if (!strcmp(arg, "--screenshot")) {
+            if (i + 1 < argc) { screenshot = argv[++i]; }
         } else if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) {
-            std::cout << "Usage: reG2-viewer [--viewer] [--data <asset-dir>] [--cache <cachedir>]" << std::endl;
+            std::cout << "Usage: reG2-viewer [--viewer] [--data <asset-dir>] [--cache <cachedir>]\n"
+                         "                     [--verbose] [--mesh] [--frames N] [--screenshot <file.ppm>]"
+                      << std::endl;
             return 0;
         }
     }
@@ -26,6 +43,12 @@ int main(int argc, char** argv)
     ViewerState vs;
     vs.viewW = 1280; vs.viewH = 720;
     vs.cacheDir = cacheDir ? cacheDir : "";
+    vs.verbose = verbose;
+    if (screenshot && *screenshot) {
+        vs.screenshotPath = screenshot;
+        if (maxFrames <= 0) maxFrames = 60;
+    }
+    vs.maxFrames = maxFrames;
 
     std::cout << "[Viewer] Using assets: " << assetDir << std::endl;
     if (cacheDir && *cacheDir) {
@@ -35,6 +58,7 @@ int main(int argc, char** argv)
         std::cerr << "[Viewer] Init failed." << std::endl;
         return 1;
     }
+    if (meshMode) vs.billboardMode = false;
 
     SDL_Event e;
     while (vs.running) {

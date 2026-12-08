@@ -1438,30 +1438,28 @@ RMSHMesh* GLRenderer::LoadRMSHForTexture(RTexture* pTex, const char* modelName)
     mesh.positions.reserve(vcount * 3);
     mesh.texcoords.reserve(vcount * 2);
     const u8* p = data.data() + 26;
-    for (u32 i = 0; i < vcount; ++i)
+    // The body is planar: [positions][normals][texcoords][indices], not interleaved.
+    for (u32 i = 0; i < vcount * 3; ++i)
     {
-        f32 x, y, z;
-        memcpy(&x, p, 4); memcpy(&y, p + 4, 4); memcpy(&z, p + 8, 4); p += 12;
-        mesh.positions.push_back(x);
-        mesh.positions.push_back(y);
-        mesh.positions.push_back(z);
-        if (hasNormals)
+        f32 v;
+        memcpy(&v, p + i * 4, 4);
+        mesh.positions.push_back(v);
+    }
+    p += posBytes + normBytes; // positions read; normals skipped (unused for the screen-space transform)
+    if (hasTexcoords)
+    {
+        for (u32 i = 0; i < vcount * 2; ++i)
         {
-            p += 12; // skip normals (not used for screen-space transform)
-        }
-        if (hasTexcoords)
-        {
-            f32 u, v;
-            memcpy(&u, p, 4); memcpy(&v, p + 4, 4); p += 8;
-            mesh.texcoords.push_back(u);
+            f32 v;
+            memcpy(&v, p + i * 4, 4);
             mesh.texcoords.push_back(v);
         }
-        else
-        {
-            mesh.texcoords.push_back(0.0f);
-            mesh.texcoords.push_back(0.0f);
-        }
     }
+    else
+    {
+        mesh.texcoords.assign(vcount * 2, 0.0f);
+    }
+    p += uvBytes;
     mesh.indices.reserve(icount);
     for (u32 i = 0; i < icount; ++i)
     {
