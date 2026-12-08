@@ -304,6 +304,26 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
 }
 
 
+// (Re)load the RMSH mesh for the currently selected model from the cache dir.
+// Frees the previous mesh's GL objects first; leaves vs.mesh.loaded=false when
+// no .bin is cached for the model (mesh mode then falls back to the quad).
+void ReloadMeshForSelected(ViewerState& vs)
+{
+    if (vs.mesh.vao) glDeleteVertexArrays(1, &vs.mesh.vao);
+    if (vs.mesh.vbo) glDeleteBuffers(1, &vs.mesh.vbo);
+    if (vs.mesh.ebo) glDeleteBuffers(1, &vs.mesh.ebo);
+    vs.mesh = ModelMesh{};
+    if (vs.cacheDir.empty() || vs.models.empty()) return;
+    const ModelAsset& m = vs.models[vs.selectedModel];
+    char binPath[512];
+    std::snprintf(binPath, sizeof(binPath), "%s/%s/%s.bin", vs.cacheDir.c_str(), m.name.c_str(), m.name.c_str());
+    if (std::filesystem::exists(binPath) && LoadRMSHModel(vs, binPath)) {
+        std::printf("[Viewer] Loaded RMSH model from %s\n", binPath);
+    } else if (vs.verbose) {
+        std::printf("[verbose] no RMSH mesh for %s in %s\n", m.name.c_str(), vs.cacheDir.c_str());
+    }
+}
+
 bool LoadModels(ViewerState& vs, const char* assetDir)
 {
     if (!std::filesystem::exists(assetDir)) {
@@ -472,17 +492,9 @@ bool InitViewer(ViewerState& vs, const char* assetDir, const char* cacheDir)
     }
     vs.selectedModel = 0;
 
-    // Try to load RMSH model from cache directory
-    if (cacheDir && *cacheDir && !vs.models.empty()) {
-        const ModelAsset& m = vs.models[vs.selectedModel];
-        char binPath[512];
-        std::snprintf(binPath, sizeof(binPath), "%s/%s/%s.bin", cacheDir, m.name.c_str(), m.name.c_str());
-        if (std::filesystem::exists(binPath)) {
-            if (LoadRMSHModel(vs, binPath)) {
-                std::printf("[Viewer] Loaded RMSH model from %s\n", binPath);
-            }
-        }
-    }
+    // Load the RMSH mesh for the first model (reloaded on every model switch).
+    if (cacheDir && *cacheDir) vs.cacheDir = cacheDir;
+    ReloadMeshForSelected(vs);
 
     GLuint vsId = CompileShader(GL_VERTEX_SHADER, kVS);
     GLuint fsId = CompileShader(GL_FRAGMENT_SHADER, kFS);
@@ -691,6 +703,16 @@ void CaptureScreenshot(ViewerState& vs, const char* path)
 
 // --- Event handling ---
 
+// Cycle the selected model by delta (wrapping), reloading its RMSH mesh on change.
+static void CycleModel(ViewerState& vs, int delta)
+{
+    if (vs.models.empty()) return;
+    const int n = (int)vs.models.size();
+    const int old = vs.selectedModel;
+    vs.selectedModel = ((old + delta) % n + n) % n;
+    if (vs.selectedModel != old) ReloadMeshForSelected(vs);
+}
+
 void HandleEvent(ViewerState& vs, const SDL_Event& e)
 {
     switch (e.type) {
@@ -701,14 +723,10 @@ void HandleEvent(ViewerState& vs, const SDL_Event& e)
     case SDL_EVENT_KEY_DOWN:
         switch (e.key.key) {
         case SDLK_ESCAPE: vs.running = false; break;
-        case SDLK_RIGHT:
-            if (!vs.models.empty()) vs.selectedModel = (vs.selectedModel + 1) % vs.models.size(); break;
-        case SDLK_LEFT:
-            if (!vs.models.empty()) vs.selectedModel = (vs.selectedModel + vs.models.size() - 1) % vs.models.size(); break;
-        case SDLK_PAGEUP:
-            if (!vs.models.empty()) vs.selectedModel = (vs.selectedModel + 10) % vs.models.size(); break;
-        case SDLK_PAGEDOWN:
-            if (!vs.models.empty()) vs.selectedModel = (vs.selectedModel + vs.models.size() - 10) % vs.models.size(); break;
+        case SDLK_RIGHT: CycleModel(vs, +1); break;
+        case SDLK_LEFT: CycleModel(vs, -1); break;
+        case SDLK_PAGEUP: CycleModel(vs, +10); break;
+        case SDLK_PAGEDOWN: CycleModel(vs, -10); break;
         case SDLK_B:
             vs.billboardMode = !vs.billboardMode; break;
         case SDLK_R:
@@ -721,7 +739,8 @@ void HandleEvent(ViewerState& vs, const SDL_Event& e)
             }
             vs.models.clear();
             LoadModels(vs, "assets/pbr/cars");
-            if (!vs.models.empty() && vs.selectedModel >= vs.models.size()) vs.selectedModel = 0;
+            if (!vs.models.empty() && vs.selectedModel >= (int)vs.models.size()) vs.selectedModel = 0;
+            ReloadMeshForSelected(vs);
             break;
         }
         break;

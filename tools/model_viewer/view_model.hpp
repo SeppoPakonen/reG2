@@ -142,5 +142,6 @@ GLuint CompileShader(GLenum type, const char* src);
 GLuint LinkProgram(GLuint vs, GLuint fs);
 void RenderFrame(ViewerState&);
 void CaptureScreenshot(ViewerState&, const char* path);
+void ReloadMeshForSelected(ViewerState&); // (re)load RMSH mesh for selectedModel from cacheDir
 void HandleEvent(ViewerState&, const SDL_Event& e);
 bool LoadRMSHModel(ViewerState&, const char* path);

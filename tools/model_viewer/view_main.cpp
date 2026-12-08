@@ -16,6 +16,7 @@ int main(int argc, char** argv)
     const char* screenshot = "";
     bool verbose = false, meshMode = false;
     int maxFrames = 0;
+    int modelIndex = -1;
     for (int i = 1; i < argc; i++) {
         const char* arg = argv[i];
         if (!strcmp(arg, "--viewer")) {
@@ -32,9 +33,12 @@ int main(int argc, char** argv)
             if (i + 1 < argc) { maxFrames = std::atoi(argv[++i]); }
         } else if (!strcmp(arg, "--screenshot")) {
             if (i + 1 < argc) { screenshot = argv[++i]; }
+        } else if (!strcmp(arg, "--model")) {
+            if (i + 1 < argc) { modelIndex = std::atoi(argv[++i]); }
         } else if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) {
             std::cout << "Usage: reG2-viewer [--viewer] [--data <asset-dir>] [--cache <cachedir>]\n"
-                         "                     [--verbose] [--mesh] [--frames N] [--screenshot <file.ppm>]"
+                         "                     [--verbose] [--mesh] [--frames N] [--screenshot <file.ppm>]\n"
+                         "                     [--model N]  (keys: Left/Right/PageUp/PageDown switch model, B toggles mesh)"
                       << std::endl;
             return 0;
         }
@@ -57,6 +61,10 @@ int main(int argc, char** argv)
     if (!InitViewer(vs, assetDir, vs.cacheDir.c_str())) {
         std::cerr << "[Viewer] Init failed." << std::endl;
         return 1;
+    }
+    if (modelIndex >= 0 && modelIndex < (int)vs.models.size() && modelIndex != vs.selectedModel) {
+        vs.selectedModel = modelIndex;
+        ReloadMeshForSelected(vs);
     }
     if (meshMode) vs.billboardMode = false;
 
