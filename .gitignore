@@ -28,6 +28,11 @@ Scripts/bin_comp/pyvenv.cfg
 cmake-build-debug
 GTA2_data
 venv
+# Generated from the user's own GTA2 .sty data by tools/sprite_exporter +
+# tools/gen_heightmaps (derived game assets, not redistributable)
+assets/extracted/
+assets/pbr/cars/car_*/
+assets/pbr/cars/manifest.json
 .vscode/c_cpp_properties.json
 .vscode/cmake-kits.json
 reccmp-build.yml

@@ -1,135 +1,127 @@
 #!/usr/bin/env python3
 """
-gen_heightmaps.py - Phase 2: Generate heightmaps/displacement maps for cars.
-Uses local AI inference (Depth Anything V2 / ONNX Runtime) when available,
-falls back to Pillow-derived edge/luminance maps.
+gen_heightmaps.py - Phase 2: Generate PBR map sets for extracted car sprites.
 
-Generates per-sprite assets:
-  heightmap.png    : grayscale height from alpha channel
-  normalmap.png    : edge-detect normal map
-  roughness.png    : roughness map (grayscale; cars lower, tires higher)
-  metalness.png    : metalness map (grayscale; cars high, tires lower)
-  material.json    : material params per sprite
+Input: RGBA PNG sprites from sprite_export.py, named `<model>_<rotation>.png`
+(e.g. `2_00.png` for GTA2 car model 2, rotation 0 = nose up).
+
+Output (the layout tools/gen_3d_models.py and tools/model_viewer expect):
+
+    <output>/<model>/<model>_albedo.png       (sprite, transposed so the
+    <output>/<model>/<model>_heightmap.png     car's length runs along +X
+    <output>/<model>/<model>_normalmap.png     and the nose points +X,
+    <output>/<model>/<model>_roughness.png     matching the test cars)
+    <output>/<model>/<model>_metalness.png
+    <output>/<model>/<model>_material.json
+
+Height comes from the alpha channel (blurred, so sprite edges bevel);
+the normal map is derived from that heightfield. Bodywork is smooth and
+metallic inside the silhouette.
 
 Usage:
     python3 tools/gen_heightmaps/gen_heightmaps.py --input assets/extracted/sprites/ \
-        --output assets/pbr/cars/ [--model MODEL]
-
-If no model/rotation given, processes all extracted sprites.
+        --output assets/pbr/cars/ [--model car_02]
 """
 
 import argparse
 import json
 import os
-import sys
 from pathlib import Path
+
+import numpy as np
 from PIL import Image, ImageFilter
 
-try:
-    import onnxruntime as ort
-    HAS_ONNXRUNTIME = True
-except ImportError:
-    HAS_ONNXRUNTIME = False
 
-from PIL import Image
-
-
-def load_image(path):
-    return Image.open(path).convert("RGBA")
-
-
-def make_heightmap(img):
-    """Heightmap from alpha channel (higher alpha = higher)."""
-    alpha = img.split()[3]
-    # height = alpha scaled to 0-254 (255 reserved for border)
-    height = alpha.point(lambda a: int((a * 255) / 256))
+def make_heightmap(alpha):
+    """Height from alpha: opaque car body high, transparent surround low."""
+    height = alpha.filter(ImageFilter.GaussianBlur(1.5))
     return height
 
 
 def make_normalmap(height):
-    """Normal map from height gradient (Sobel-ish via PIL FIND_EDGES)."""
-    norm = height.filter(ImageFilter.FIND_EDGES)
-    return norm
+    """Tangent-space normal map from the heightfield (Sobel gradient).
+
+    Stored as RGB with B=255; the viewer uploads the RG channels it needs.
+    """
+    h = np.array(height, dtype=np.float32) / 255.0
+    gx = np.roll(h, -1, axis=1) - np.roll(h, 1, axis=1)
+    gy = np.roll(h, -1, axis=0) - np.roll(h, 1, axis=0)
+    nx, ny = -gx * 10, -gy * 10
+    nz = np.ones_like(h)
+    mag = np.sqrt(nx * nx + ny * ny + nz * nz)
+    nx /= np.maximum(mag, 1e-5)
+    ny /= np.maximum(mag, 1e-5)
+    rgb = np.dstack([(np.stack([nx, ny], axis=-1) + 1.0) / 2.0 * 255.0,
+                     np.full(h.shape, 255, np.float32)]).astype(np.uint8)
+    return Image.fromarray(rgb, "RGB")
 
 
-def make_roughness_map(img):
-    """Roughness map: cars get lower roughness (rougher = more metal-like in some pipelines),
-    but for GTA2-style we use: high alpha areas = rougher (higher value).
-    We'll just reuse alpha as roughness for now."""
+def process_sprite(src, out_dir):
+    """Write one model's PBR set under out_dir/<model>/. Returns model name."""
+    stem = Path(src).stem                       # e.g. "2_00"
+    model_id = stem.rsplit("_", 1)[0]           # e.g. "2"
+    model = f"car_{int(model_id):02d}" if model_id.isdigit() else model_id
+
+    img = Image.open(src).convert("RGBA")
+    # GTA2 rotation-0 sprites are portrait with the nose up; rotate 90 deg
+    # clockwise so length runs along sprite X and the nose points +X,
+    # like the synthetic test cars.
+    if img.height > img.width:
+        img = img.transpose(Image.Transpose.ROTATE_270)  # 90 deg clockwise: nose up -> +X
+
     alpha = img.split()[3]
-    roughness = alpha.point(lambda a: int((a * 255) / 256))
-    return roughness
+    model_dir = Path(out_dir) / model
+    model_dir.mkdir(parents=True, exist_ok=True)
 
-
-def make_metalness_map(img):
-    """Metalness map: cars mostly metal (high metalness), tires less so.
-    Inverse of roughness for simplicity: where alpha is high -> more metal."""
-    alpha = img.split()[3]
-    metalness = alpha.point(lambda a: 255 - int((a * 255) / 256))  # invert: high alpha = high metalness
-    return metalness
+    img.save(model_dir / f"{model}_albedo.png")
+    height = make_heightmap(alpha)
+    height.save(model_dir / f"{model}_heightmap.png")
+    make_normalmap(height).save(model_dir / f"{model}_normalmap.png")
+    # Satin bodywork inside the silhouette (roughness ~0.55, metalness
+    # ~0.35): glossier values blow out to white under the viewer's light.
+    alpha.point(lambda a: 255 - int(a * 115 / 255)).filter(
+        ImageFilter.GaussianBlur(1)).save(model_dir / f"{model}_roughness.png")
+    alpha.point(lambda a: int(a * 90 / 255)).filter(
+        ImageFilter.GaussianBlur(1)).save(model_dir / f"{model}_metalness.png")
+    material = {"roughness": 0.55, "metalness": 0.35, "heightScale": 0.15}
+    with open(model_dir / f"{model}_material.json", "w") as f:
+        json.dump(material, f, indent=2)
+    return model
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True, help="Directory of extracted PNG sprites")
-    parser.add_argument("--output", required=True, help="Output directory for PBR assets")
-    # Depth Anything V2 via local Python+ONNX Runtime when available; otherwise Pillow fallback.
+    parser.add_argument("--output", required=True, help="Output directory for PBR assets (e.g. assets/pbr/cars)")
+    parser.add_argument("--model", default=None, help="Only process this model (e.g. car_02)")
     args = parser.parse_args()
 
     inp_dir = Path(args.input).resolve()
     out_dir = Path(args.output).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    png_files = sorted([f for f in os.listdir(inp_dir) if f.endswith(".png")])
+    png_files = sorted(f for f in os.listdir(inp_dir) if f.endswith(".png"))
     print(f"Found {len(png_files)} PNG sprite files in {inp_dir}")
 
-    records = []
+    models = []
     for fname in png_files:
-        src = Path(inp_dir) / fname
-        img = load_image(src)
-        base = Path(src).stem
-
-        # Save heightmap
-        hgt = make_heightmap(img)
-        hgt.save(out_dir / f"{base}_heightmap.png")
-
-        # Save normalmap
-        norm = make_normalmap(hgt)
-        norm.save(out_dir / f"{base}_normalmap.png")
-
-        # Save roughness map
-        rough = make_roughness_map(img)
-        rough.save(out_dir / f"{base}_roughness.png")
-
-        # Save metalness map
-        metal = make_metalness_map(img)
-        metal.save(out_dir / f"{base}_metalness.png")
-
-        # Material JSON record (per-sprite defaults; merged later by model)
-        material = {
-            "model": base,
-            "roughness": 0.3 if base.startswith("car_") else 0.5,
-            "metalness": 1.0 if base.startswith("car_") else 0.5,
-            "heightmap": f"{base}_heightmap.png",
-            "normalmap": f"{base}_normalmap.png",
-            "roughnessMap": f"{base}_roughness.png",
-            "metalnessMap": f"{base}_metalness.png",
-        }
-
-        records.append({
-            "sprite": fname,
-            "base": base,
-            "material": json.dumps(material),
-        })
+        src = inp_dir / fname
+        stem = Path(src).stem
+        model_id = stem.rsplit("_", 1)[0]
+        model = f"car_{int(model_id):02d}" if model_id.isdigit() else model_id
+        if args.model and model != args.model:
+            continue
+        models.append(process_sprite(src, out_dir))
+        print(f"[ok] {model} -> {out_dir / model}")
 
     manifest = {
-        "generated_at": "2026-12-08",
         "tool": "gen_heightmaps",
-        "method": "depth_anything_v2" if HAS_ONNXRUNTIME else "pillow_fallback",
-        "files": records,
+        "method": "alpha_heightfield",
+        "input": str(inp_dir),
+        "models": models,
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
-    print(f"Heightmap generation complete: {len(records)} entries written to {out_dir}")
+    print(f"PBR generation complete: {len(models)} models written to {out_dir}")
 
 
 if __name__ == "__main__":

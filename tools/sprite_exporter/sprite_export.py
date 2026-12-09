@@ -39,9 +39,9 @@ CAR_INFO_FIXED_SIZE = struct.calcsize(CAR_INFO_FMT)  # should be 14
 PALB_FMT = '<8H'
 PALB_SIZE = struct.calcsize(PALB_FMT)  # 16
 
-# sprite_base (SPRB chunk): 5 u16 = 10 bytes
-SPRB_FMT = '<5H'
-SPRB_SIZE = struct.calcsize(SPRB_FMT)  # 10
+# sprite_base (SPRB chunk): mCar, mPed, mCodeObj, mMapObj, mUser, mFont = 6 u16 = 12 bytes
+SPRB_FMT = '<6H'
+SPRB_SIZE = struct.calcsize(SPRB_FMT)  # 12
 
 # Physical palette index lookup table size
 PALX_COUNT = 16384
@@ -79,11 +79,11 @@ def parse_sty(filepath):
     palette_index, physical_palettes, sprite_graphics, delta entries.
     """
     with open(filepath, 'rb') as f:
-        # Read file header
-        file_header_data = f.read(8)
-        if len(file_header_data) < 8:
+        # File header (Source/chunk.hpp file_header): char[4] type + u16 version = 6 bytes.
+        file_header_data = f.read(6)
+        if len(file_header_data) < 6:
             raise ValueError("File too small for header")
-        ftype, fver = struct.unpack('<4sHxx', file_header_data)
+        ftype, fver = struct.unpack('<4sH', file_header_data)
         if ftype != b'GBST':
             raise ValueError(f"Invalid file type: {ftype!r}, expected GBST")
         if fver != 700:
@@ -274,12 +274,21 @@ def parse_sty(filepath):
 
         # Compute actual sprite_index entries using GetSpriteTrueIndex logic
         # For car_2: true_index = sprite_idx + mSpriteBase2->mCar
-        # sprite_base1 from SPRB has mCar = starting car sprite offset
-        # mSpriteBase2->mCar from the second copy (after ConvertToVirtualOffsets)
+        # SPRB/PALB chunk values are per-type COUNTS; ConvertToVirtualOffsets turns
+        # base2 into cumulative offsets (base2[i] = sum of counts of types before i),
+        # so mSpriteBase2->mCar is always 0 and mPaletteBase2->mCarRemap is
+        # count(mTile) + count(mSprite).
         if sprite_base1 is None:
             raise ValueError("Missing SPRB chunk in .sty")
         
-        sprite_base2_car_offset = sprite_base1[0]  # mCar from sprite_base1 (mSpriteBase2 also gets copy)
+        def cumulative_offsets(counts):
+            out = [0]
+            for c in counts[:-1]:
+                out.append(out[-1] + c)
+            return out
+
+        sprite_base2 = cumulative_offsets(sprite_base1)
+        sprite_base2_car_offset = sprite_base2[0]  # mCar (always 0)
 
         # Build actual sprite_index map: for each model, compute true sprite_index
         model_sprites = {}  # model -> list of {index, offset, width, height}
@@ -305,7 +314,9 @@ def parse_sty(filepath):
             'car_info_by_model': car_info_by_model,
             'sprite_index_list': sprite_index_list,
             'sprite_base1': sprite_base1,
+            'sprite_base2': sprite_base2,
             'palette_base1': palette_base1,
+            'palette_base2': cumulative_offsets(palette_base1) if palette_base1 else None,
             'palette_index': palette_index_list,
             'physical_palettes': physical_palettes_data,
             'sprite_graphics': sprite_graphics_data,
@@ -316,23 +327,24 @@ def parse_sty(filepath):
 
 
 def get_palette(physical_palettes, palette_index, pal_idx):
-    """Get 256-color palette (768 bytes RGB) for given palette index."""
+    """Get 256-color palette (768 bytes RGB) for given palette index.
+
+    Physical palettes are stored interleaved in groups of 64: GetPalData's
+    base offset points at colour 0 of the physical palette, and colour i
+    sits 256 bytes (64 palettes' worth) further in (see the port's
+    minimap_data.cpp ReadTile). Entries are BGRA quads.
+    """
     if pal_idx >= len(palette_index):
         return bytes(768)
     phys_pal_idx = palette_index[pal_idx]
-    offset = 4 * ((phys_pal_idx & 63) + ((phys_pal_idx & 0xFFFFC0) << 8))
-    if offset + 768 > len(physical_palettes):
-        return bytes(768)
+    base = 4 * ((phys_pal_idx & 63) + ((phys_pal_idx & 0xFFFFC0) << 8))
     palette = bytearray(768)
-    src = physical_palettes[offset:offset+768]
     for i in range(256):
-        if i * 4 + 3 < len(src):
-            b = src[i*4]
-            g = src[i*4+1]
-            r = src[i*4+2]
-            palette[i*3] = r
-            palette[i*3+1] = g
-            palette[i*3+2] = b
+        off = base + i * 256
+        if off + 2 < len(physical_palettes):
+            palette[i*3]   = physical_palettes[off+2]  # R
+            palette[i*3+1] = physical_palettes[off+1]  # G
+            palette[i*3+2] = physical_palettes[off]    # B
     return bytes(palette)
 
 
@@ -369,7 +381,7 @@ def apply_delta_pixels(base_pixels, delta_store, delta_entry, width, height, mir
     return result
 
 
-def extract_car_sprites(data, model_filter=None):
+def extract_car_sprites(data, model_filter=None, remap_cycle=False):
     """
     Extract base car sprites for all models (or filtered model).
     Returns list of dicts with model, rotation, pixels_rgb, width, height.
@@ -390,7 +402,11 @@ def extract_car_sprites(data, model_filter=None):
 
     results = []
 
-    for model_name, sprites in model_sprites.items():
+    # Car remap palettes (body colours): cycle through them so extracted
+    # cars aren't all remap 0 (blue).
+    remap_count = data['palette_base1'][2] if data.get('palette_base1') else 1
+
+    for ordinal, (model_name, sprites) in enumerate(sorted(model_sprites.items(), key=lambda kv: kv[0])):
         if model_filter and model_name != model_filter:
             continue
 
@@ -422,38 +438,40 @@ def extract_car_sprites(data, model_filter=None):
             # fallback
             raw_pixels = bytes(width * height)
 
-        # Get palette for this car
-        # palette_base1 has mSprite (index 1) and mCarRemap (index 2)
-        # After GetPalData: offset = 4 * ((pal_idx & 63) + ((pal_idx & 0xFFFFC0) << 8))
-        # pal_idx = palette_base1[2] + (palette_index[pal_idx] if needed)
-        # Actually palette_base1[2] = mCarRemap, and we use it as the palette index into palette_index
-        pal_remap = palette_base1[2] if len(palette_base1) > 2 else 0
-        pal_idx = pal_remap  # this becomes the physical palette index
+        # Get palette for this car. Runtime: car sprites are remapped with
+        # GetTruePalette(car_remaps_3, remap) = remap + mPaletteBase2->mCarRemap;
+        # remap 0 is the default color scheme.
+        palette_base2 = data.get('palette_base2')
+        remap = (ordinal % remap_count) if remap_cycle else 0
+        pal_remap = palette_base2[2] if palette_base2 else 0  # mCarRemap slot (index 2)
+        pal_idx = pal_remap + remap
         palette = get_palette(physical_palettes, palette_index, pal_idx)
 
-        # Depalette: map 8-bit palette indices to RGB
-        rgb_pixels = bytearray()
+        # Depalette: map 8-bit palette indices to RGBA. Index 0 is the
+        # transparent color key in GTA2 sprites.
+        rgba_pixels = bytearray()
         for px in raw_pixels:
             idx = px
             if idx * 3 + 2 < len(palette):
-                rgb_pixels.extend(palette[idx*3:idx*3+3])
+                rgba_pixels.extend(palette[idx*3:idx*3+3])
             else:
-                rgb_pixels.extend(b'\x00\x00\x00')
+                rgba_pixels.extend(b'\x00\x00\x00')
+            rgba_pixels.append(0 if idx == 0 else 255)
 
         results.append({
             'model': model_name,
             'rotation': 0,
             'width': width,
             'height': height,
-            'pixels': bytes(rgb_pixels),
+            'pixels': bytes(rgba_pixels),
         })
 
     return results
 
 
 def save_png(pixels, width, height, out_path):
-    """Save RGB pixel data as PNG."""
-    img = Image.frombytes('RGB', (width, height), pixels)
+    """Save RGBA pixel data as PNG."""
+    img = Image.frombytes('RGBA', (width, height), pixels)
     img.save(out_path, 'PNG')
 
 
@@ -461,6 +479,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("sty_file", help="Path to .sty game file (e.g., data/ste.sty)")
     parser.add_argument("--model", default=None, help="Car model name filter (e.g., 'car_00')")
+    parser.add_argument("--remap-cycle", action="store_true", help="Cycle car remap palettes (body colours) across models")
     parser.add_argument("--output", default="assets/extracted/sprites", help="Output directory")
     args = parser.parse_args()
 
@@ -477,7 +496,7 @@ def main():
     print(f"  Cars parsed: {len(data['raw_car_info'])}, Models: {len(data['model_sprites'])}")
 
     print("Extracting car sprites...")
-    extracted = extract_car_sprites(data, model_filter=args.model)
+    extracted = extract_car_sprites(data, model_filter=args.model, remap_cycle=args.remap_cycle)
     print(f"  Extracted {len(extracted)} base sprite frames")
 
     for rec in extracted:
