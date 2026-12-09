@@ -231,7 +231,7 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
     // Positions are Y-up sprite-pixel units (x=spriteX, y=height relief,
     // z=spriteY; the flat bottom polygon sits at y=0): far too large for the
     // viewer's camera. Normalize for display: center x/z into [-1,1] (uniform
-    // scale, ground-plane aspect preserved), y into [0, 0.25] by its own range
+    // scale, ground-plane aspect preserved), y into [0, 0.5] by its own range
     // (relief exaggerated). Passing spriteY through as world Y instead would
     // roll the car 90 degrees onto its side, wheels toward the sky.
     float minX = 0, maxX = 0, minZ = 0, maxZ = 0, maxY = 0;
@@ -246,7 +246,7 @@ bool LoadRMSHModel(ViewerState& vs, const char* path)
     const float rangeXZ = std::max(maxX - minX, maxZ - minZ);
     const float sXZ = rangeXZ > 0 ? 2.0f / rangeXZ : 1.0f;
     const float cx = 0.5f * (minX + maxX), cz = 0.5f * (minZ + maxZ);
-    const float sY = maxY > 0 ? 0.25f / maxY : 0.0f;
+    const float sY = maxY > 0 ? 0.5f / maxY : 0.0f;
 
     std::vector<float> verts;
     verts.reserve((size_t)vcount * 8);
@@ -727,6 +727,8 @@ void HandleEvent(ViewerState& vs, const SDL_Event& e)
         case SDLK_ESCAPE: vs.running = false; break;
         case SDLK_RIGHT: CycleModel(vs, +1); break;
         case SDLK_LEFT: CycleModel(vs, -1); break;
+        case SDLK_UP: vs.camera.pitch = std::min(vs.camera.pitch + 0.1f, 1.45f); break;
+        case SDLK_DOWN: vs.camera.pitch = std::max(vs.camera.pitch - 0.1f, 0.05f); break;
         case SDLK_PAGEUP: CycleModel(vs, +10); break;
         case SDLK_PAGEDOWN: CycleModel(vs, -10); break;
         case SDLK_B:

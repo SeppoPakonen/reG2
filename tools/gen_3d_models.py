@@ -378,7 +378,7 @@ def main():
     parser.add_argument("--input", required=True, help="Directory of PBR car model dirs (assets/pbr/cars)")
     parser.add_argument("--output", required=True, help="Output dir (per-user cache; e.g. ~/.cache/reG2/models)")
     parser.add_argument("--grid", type=int, default=5, help="Tessellation grid size (default 5 => ~50 polys)")
-    parser.add_argument("--height-scale", type=float, default=0.2, help="Height displacement multiplier")
+    parser.add_argument("--height-scale", type=float, default=0.4, help="Height displacement multiplier")
     parser.add_argument("--model", default=None, help="Single model name to process")
     args = parser.parse_args()
 

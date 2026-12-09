@@ -55,7 +55,8 @@ struct ModelMesh
 struct Camera
 {
     float yaw = 0.0f;      // radians around Y (horizontal)
-    float pitch = 0.45f;  // radians around X (above the model, looking down ~26 deg)
+    float pitch = 1.25f;   // radians above horizon (steep top-down orbit, like the game view;
+                           // a low pitch makes the flat top-down car read as rolled on its side)
     float dist = 6.0f;     // distance from target
     Vec3 target = {0, 0, 0};
 
